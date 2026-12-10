@@ -29,6 +29,7 @@ MAX_CHARTS_OTHER = 3    # 기타 종목 중 차트 이미지로 받을 최대 �
 
 TOKEN = os.environ.get("TELEGRAM_TOKEN")
 CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")
+EVENT_NAME = os.environ.get("GITHUB_EVENT_NAME", "")
 
 def send_telegram_text(text):
     url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
@@ -264,6 +265,12 @@ def main():
                 results.append(res)
 
     if not results:
+        if EVENT_NAME == "workflow_dispatch":
+            send_telegram_text(
+                f"✅ <b>수동 스캔 테스트 완료!</b>\n"
+                f"업비트 전 종목({len(all_coins)}개 × 1H/4H/1D 선형)을 모두 검사했으나, "
+                f"현재 채널 선 ±{THRESHOLD_PCT}% 이내로 근접한 종목은 0개입니다."
+            )
         return
 
     top30_res = sorted([r for r in results if r["is_top30"]], key=lambda x: abs(x["best_dist"]))
