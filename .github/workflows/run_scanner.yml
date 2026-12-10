@@ -1,0 +1,27 @@
+name: Auto Fib Channel Scanner
+
+on:
+  schedule:
+    - cron: '1 * * * *'   # 매시간 정각 1분 뒤(01:01, 02:01...) 자동 실행
+  workflow_dispatch:       # 원할 때 버튼 눌러서 수동 테스트 가능
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run scanner
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python scanner.py
