@@ -11,18 +11,19 @@ import matplotlib.pyplot as plt
 from concurrent.futures import ThreadPoolExecutor
 
 # ==========================================
-# [사용자 설정 파라미터] 전 타임프레임 선형(LIN) 기준
+# [사용자 설정 파라미터] 전 타임프레임 선형(LIN) + 캔들차트 기준
 # ==========================================
 MAX_COINS = 80          # 업비트 거래대금 상위 80개 (1~30위: TOP 30 / 31~80위: 기타)
 
 TIMEFRAMES = {
-    "1h": {"limit": 300, "swing": 4, "min_gap": 12, "use_log": False},
-    "4h": {"limit": 300, "swing": 4, "min_gap": 12, "use_log": False},
-    "1d": {"limit": 250, "swing": 4, "min_gap": 10, "use_log": False},
+    "1h": {"limit": 300, "swing": 5, "min_gap": 18, "max_drop": 0.35, "use_log": False},
+    "4h": {"limit": 300, "swing": 4, "min_gap": 15, "max_drop": 0.50, "use_log": False},
+    "1d": {"limit": 250, "swing": 4, "min_gap": 14, "max_drop": 0.60, "use_log": False},
 }
 
 VOL_MULT = 1.0          # 2번 고점 거래량 배수 (평균 대비)
 ALLOW_WICK_PCT = 1.5    # 0선 꼬리 침범 허용치 (%)
+MAX_SPIKE_WICK = 0.08   # 몸통 대비 위꼬리가 8% 초과로 튄 1일 펌핑 캔들 제외
 THRESHOLD_PCT = 1.5     # 알림 발송 이격도 기준 (±1.5% 이내)
 LEVELS = [0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0]
 
@@ -30,8 +31,8 @@ MAX_CHARTS_TOP30 = 5    # TOP 30 중 차트 이미지로 받을 최대 개수
 MAX_CHARTS_OTHER = 3    # 31~80위 중 차트 이미지로 받을 최대 개수
 # ==========================================
 
-TOKEN = os.environ.get("TELEGRAM_TOKEN")
-CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")
+TOKEN = (os.environ.get("TELEGRAM_TOKEN") or "").strip()
+CHAT_ID = (os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
 EVENT_NAME = os.environ.get("GITHUB_EVENT_NAME", "")
 
 session = requests.Session()
@@ -46,13 +47,15 @@ def send_telegram_text(text):
         "parse_mode": "HTML",
         "disable_web_page_preview": True
     }
-    session.post(url, data=data, timeout=10)
+    resp = session.post(url, data=data, timeout=10)
+    resp.raise_for_status()
 
 def send_telegram_photo(img_buf, caption):
     url = f"https://api.telegram.org/bot{TOKEN}/sendPhoto"
     files = {"photo": ("chart.png", img_buf, "image/png")}
     data = {"chat_id": CHAT_ID, "caption": caption, "parse_mode": "HTML"}
-    session.post(url, files=files, data=data, timeout=15)
+    resp = session.post(url, files=files, data=data, timeout=15)
+    resp.raise_for_status()
 
 def get_top_matched_symbols(max_coins=80):
     upbit_res = session.get("https://api.upbit.com/v1/market/all", timeout=(3, 5)).json()
@@ -96,7 +99,7 @@ def fetch_klines(symbol, interval, limit):
     if res.status_code != 200:
         return None
     data = res.json()
-    if len(data) < 60:
+    if len(data) < 80:
         return None
 
     df = pd.DataFrame(data, columns=[
@@ -114,6 +117,7 @@ def analyze_task(task):
     use_log = cfg["use_log"]
     swing_order = cfg["swing"]
     min_gap = cfg["min_gap"]
+    max_drop = cfg["max_drop"]
 
     f_val = (lambda p: np.log(p)) if use_log else (lambda p: p)
     f_inv = (lambda v: np.exp(v)) if use_log else (lambda v: v)
@@ -123,28 +127,43 @@ def analyze_task(task):
         if df is None:
             return None
 
+        opens = df["open"].values
         highs = df["high"].values
         closes = df["close"].values
         vols = df["volume"].values
         vol_ma = df["vol_ma20"].values
         n = len(df)
 
+        # 몸통 상단 대비 위꼬리 비율 계산 (1일짜리 비정상 펌핑 꼬리 걸러내기용)
+        body_top = np.maximum(opens, closes)
+        wick_ratio = (highs - body_top) / np.where(body_top > 0, body_top, 1.0)
+
         rolling_max = df["high"].rolling(window=swing_order * 2 + 1, center=True).max()
         swing_indices = df.index[df["high"] == rolling_max].tolist()
 
-        early_swings = [i for i in swing_indices if swing_order <= i <= int(n * 0.75)]
+        # 1. 1번 고점: 차트 앞 55% 구간 내 최고점 (단일 펌핑 스파이크 제외)
+        early_swings = [
+            i for i in swing_indices
+            if swing_order <= i <= int(n * 0.55) and wick_ratio[i] <= MAX_SPIKE_WICK
+        ]
         if not early_swings:
             return None
         x1 = max(early_swings, key=lambda i: highs[i])
         y1 = highs[x1]
         vy1 = f_val(y1)
 
+        # 2. 2번 고점: 완만한 하락 기울기 + 거래량 동반 + 0선 침범 허용치 이내
         candidates_x2 = []
         for i in swing_indices:
-            if i < x1 + min_gap or i > n - 6:
+            if i < x1 + min_gap or i > n - 12:
                 continue
-            if highs[i] >= y1:
+            if highs[i] >= y1 or wick_ratio[i] > MAX_SPIKE_WICK:
                 continue
+
+            drop_per_bar = ((y1 - highs[i]) / y1) / (i - x1) * 100.0
+            if drop_per_bar > max_drop:
+                continue
+
             local_vol = np.max(vols[max(0, i-2):min(n, i+3)])
             if not np.isnan(vol_ma[i]) and local_vol < vol_ma[i] * VOL_MULT:
                 continue
@@ -163,7 +182,8 @@ def analyze_task(task):
         vy2 = f_val(y2)
         v_slope = (vy2 - vy1) / (x2 - x1)
 
-        post_idx = np.arange(x2 + 1, n - 1)
+        # 3. 0선 돌파 확인
+        post_idx = np.arange(x2 + 1, n - 6)
         if len(post_idx) < 4:
             return None
         line0_post = f_inv(vy1 + v_slope * (post_idx - x1))
@@ -172,17 +192,22 @@ def analyze_task(task):
             return None
         brk_idx = breakouts[0]
 
-        post_swings = [i for i in swing_indices if brk_idx <= i <= n - 2]
-        target_pool = post_swings if post_swings else list(range(brk_idx, n - 1))
-        v_heights = [f_val(highs[i]) - (vy1 + v_slope * (i - x1)) for i in target_pool]
+        # 4. 3번 고점: 완성된 스윙 고점 중에서 선택
+        post_swings = [i for i in swing_indices if brk_idx <= i <= n - 6]
+        if not post_swings:
+            return None
+
+        v_heights = [f_val(highs[i]) - (vy1 + v_slope * (i - x1)) for i in post_swings]
         best_idx = int(np.argmax(v_heights))
-        x3 = target_pool[best_idx]
+        x3 = post_swings[best_idx]
         H_val = v_heights[best_idx]
 
         line0_at_x3 = f_inv(vy1 + v_slope * (x3 - x1))
-        if H_val <= 0 or ((highs[x3] - line0_at_x3) / highs[x3]) < 0.02:
+        width_ratio = (highs[x3] - line0_at_x3) / highs[x3]
+        if H_val <= 0 or width_ratio < 0.02 or width_ratio > 0.45:
             return None
 
+        # 5. 현재가 이격도 계산
         x_now = n - 1
         curr_price = closes[x_now]
         v_line0_now = vy1 + v_slope * (x_now - x1)
@@ -225,88 +250,28 @@ def make_chart_image(res):
     v_slope = (vy2 - vy1) / (x2 - x1)
     x_arr = np.arange(len(df))
 
-    fig, ax = plt.subplots(figsize=(10, 5.5))
-    ax.plot(x_arr, df["close"], color="#222222", linewidth=1.2, label="Close")
-    ax.scatter([x1, x2, x3], [df["high"].iloc[x1], df["high"].iloc[x2], df["high"].iloc[x3]],
-               color=["red", "orange", "blue"], s=65, zorder=5, label="Peaks (1:R, 2:O, 3:B)")
+    opens = df["open"].values
+    highs = df["high"].values
+    lows = df["low"].values
+    closes = df["close"].values
+
+    fig, ax = plt.subplots(figsize=(11, 5.8))
+
+    # 트레이딩뷰 스타일 캔들차트 (꼬리 + 양봉/음봉 몸통)
+    is_up = closes >= opens
+    candle_colors = np.where(is_up, "#26a69a", "#ef5350")
+    body_low = np.minimum(opens, closes)
+    body_high = np.maximum(opens, closes)
+    body_high = np.where(body_high <= body_low, body_low * 1.0005, body_high)
+
+    ax.vlines(x_arr, lows, highs, color=candle_colors, linewidth=0.8, zorder=2)
+    ax.vlines(x_arr, body_low, body_high, color=candle_colors, linewidth=2.6, zorder=3)
+
+    # 1·2·3번 고점 꼬리 끝에 정확히 점 찍기
+    ax.scatter([x1, x2, x3], [highs[x1], highs[x2], highs[x3]],
+               color=["#d50000", "#ff6d00", "#2962ff"], edgecolors="white", linewidth=0.8,
+               s=75, zorder=6, label="Peaks (1:Red, 2:Orange, 3:Blue)")
 
     for lv in LEVELS:
         line_y = f_inv((vy1 + v_slope * (x_arr - x1)) + lv * H_val)
-        style = "--" if lv % 1 != 0 else "-"
-        color = "red" if lv == 0 else ("#0099cc" if lv % 1 != 0 else "#d4a017")
-        ax.plot(x_arr[x1:], line_y[x1:], linestyle=style, color=color, alpha=0.8, label=f"Lv {lv}")
-
-    tag = f"TOP {res['rank']}" if res["is_top30"] else f"Rank {res['rank']}"
-    ax.set_title(f"[{tag}] {res['symbol']} ({res['tf']} / LIN) | Near Lv {res['best_lv']} ({res['best_dist']}%)")
-    ax.set_ylim(df["low"].min() * 0.96, df["high"].max() * 1.04)
-    ax.grid(True, which="both", alpha=0.3)
-    ax.legend(loc="upper left", ncol=3, fontsize=8)
-
-    buf = io.BytesIO()
-    plt.tight_layout()
-    plt.savefig(buf, format="png", dpi=120)
-    plt.close(fig)
-    buf.seek(0)
-    return buf
-
-def format_summary_lines(items):
-    lines = []
-    for r in items:
-        tv_url = f"https://www.tradingview.com/chart/?symbol=BINANCE:{r['symbol']}"
-        lines.append(
-            f"• <a href='{tv_url}'><b>{r['symbol']}</b></a> [{r['tf']}] "
-            f"{r['best_lv']}선 ({r['status']} {r['best_dist']}%) | #{r['rank']}({r['vol_eok']}억)"
-        )
-    return "\n".join(lines)
-
-def main():
-    t0 = time.time()
-    all_coins = get_top_matched_symbols(MAX_COINS)
-    tasks = [(coin, tf, cfg) for coin in all_coins for tf, cfg in TIMEFRAMES.items()]
-
-    results = []
-    with ThreadPoolExecutor(max_workers=15) as executor:
-        for res in executor.map(analyze_task, tasks):
-            if res is not None:
-                results.append(res)
-
-    elapsed = round(time.time() - t0, 1)
-
-    if not results:
-        if EVENT_NAME == "workflow_dispatch":
-            send_telegram_text(
-                f"✅ <b>수동 스캔 완료 ({elapsed}초 소요)</b>\n"
-                f"상위 {len(all_coins)}개 종목(1H/4H/1D 선형) 검사 결과, "
-                f"현재 채널 선 ±{THRESHOLD_PCT}% 이내 근접 종목은 0개입니다."
-            )
-        return
-
-    top30_res = sorted([r for r in results if r["is_top30"]], key=lambda x: abs(x["best_dist"]))
-    other_res = sorted([r for r in results if not r["is_top30"]], key=lambda x: abs(x["best_dist"]))
-
-    msg_parts = [f"📊 <b>피보나치 채널 스캔 완료 ({elapsed}초)</b>"]
-    if top30_res:
-        msg_parts.append("\n🔥 <b>[업비트 거래대금 TOP 30]</b>\n" + format_summary_lines(top30_res))
-    if other_res:
-        msg_parts.append("\n📌 <b>[업비트 31~80위]</b>\n" + format_summary_lines(other_res[:20]))
-
-    send_telegram_text("\n".join(msg_parts))
-    time.sleep(0.3)
-
-    chart_targets = top30_res[:MAX_CHARTS_TOP30] + other_res[:MAX_CHARTS_OTHER]
-    for r in chart_targets:
-        img_buf = make_chart_image(r)
-        tv_url = f"https://www.tradingview.com/chart/?symbol=BINANCE:{r['symbol']}"
-        badge = f"🔥 TOP 30 (#{r['rank']})" if r["is_top30"] else f"📌 기타 (#{r['rank']})"
-        caption = (
-            f"{badge} | <b>{r['symbol']}</b> ({r['tf']}봉)\n"
-            f"• 근접 채널: <b>{r['best_lv']}선</b> ({r['status']} 테스트)\n"
-            f"• 현재가: {r['curr_price']:.6g} / 채널가: {r['best_price']:.6g} (<b>{r['best_dist']}%</b>)\n"
-            f"• 업비트 거래대금: {r['vol_eok']}억\n"
-            f"👉 <a href='{tv_url}'>트레이딩뷰 차트 열기</a>"
-        )
-        send_telegram_photo(img_buf, caption)
-        time.sleep(0.3)
-
-if __name__ == "__main__":
-    main()
+        style = "--" if lv % 1 != 0
