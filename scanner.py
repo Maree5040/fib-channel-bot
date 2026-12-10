@@ -13,6 +13,8 @@ from concurrent.futures import ThreadPoolExecutor
 # ==========================================
 # [사용자 설정 파라미터] 전 타임프레임 선형(LIN) 기준
 # ==========================================
+MAX_COINS = 80          # 업비트 거래대금 상위 80개 (1~30위: TOP 30 / 31~80위: 기타)
+
 TIMEFRAMES = {
     "1h": {"limit": 300, "swing": 4, "min_gap": 12, "use_log": False},
     "4h": {"limit": 300, "swing": 4, "min_gap": 12, "use_log": False},
@@ -25,16 +27,15 @@ THRESHOLD_PCT = 1.5     # 알림 발송 이격도 기준 (±1.5% 이내)
 LEVELS = [0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0]
 
 MAX_CHARTS_TOP30 = 5    # TOP 30 중 차트 이미지로 받을 최대 개수
-MAX_CHARTS_OTHER = 3    # 기타 종목 중 차트 이미지로 받을 최대 개수
+MAX_CHARTS_OTHER = 3    # 31~80위 중 차트 이미지로 받을 최대 개수
 # ==========================================
 
 TOKEN = os.environ.get("TELEGRAM_TOKEN")
 CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")
 EVENT_NAME = os.environ.get("GITHUB_EVENT_NAME", "")
 
-# 연결 재사용 세션 (속도 20배 향상 핵심)
 session = requests.Session()
-adapter = HTTPAdapter(pool_connections=15, pool_maxsize=15)
+adapter = HTTPAdapter(pool_connections=20, pool_maxsize=20)
 session.mount("https://", adapter)
 
 def send_telegram_text(text):
@@ -45,19 +46,15 @@ def send_telegram_text(text):
         "parse_mode": "HTML",
         "disable_web_page_preview": True
     }
-    resp = session.post(url, data=data, timeout=10)
-    if not resp.ok:
-        print(f"[텔레그램 텍스트 전송 오류] {resp.status_code}: {resp.text}", flush=True)
+    session.post(url, data=data, timeout=10)
 
 def send_telegram_photo(img_buf, caption):
     url = f"https://api.telegram.org/bot{TOKEN}/sendPhoto"
     files = {"photo": ("chart.png", img_buf, "image/png")}
     data = {"chat_id": CHAT_ID, "caption": caption, "parse_mode": "HTML"}
-    resp = session.post(url, files=files, data=data, timeout=15)
-    if not resp.ok:
-        print(f"[텔레그램 이미지 전송 오류] {resp.status_code}: {resp.text}", flush=True)
+    session.post(url, files=files, data=data, timeout=15)
 
-def get_all_matched_symbols():
+def get_top_matched_symbols(max_coins=80):
     upbit_res = session.get("https://api.upbit.com/v1/market/all", timeout=(3, 5)).json()
     krw_markets = [m["market"] for m in upbit_res if m["market"].startswith("KRW-")]
 
@@ -88,6 +85,8 @@ def get_all_matched_symbols():
                 "is_top30": rank <= 30,
                 "vol_eok": vol_eok
             })
+            if len(matched) >= max_coins:
+                break
     return matched
 
 def fetch_klines(symbol, interval, limit):
@@ -237,12 +236,8 @@ def make_chart_image(res):
         color = "red" if lv == 0 else ("#0099cc" if lv % 1 != 0 else "#d4a017")
         ax.plot(x_arr[x1:], line_y[x1:], linestyle=style, color=color, alpha=0.8, label=f"Lv {lv}")
 
-    if use_log:
-        ax.set_yscale("log")
-
     tag = f"TOP {res['rank']}" if res["is_top30"] else f"Rank {res['rank']}"
-    scale_txt = "LOG" if use_log else "LIN"
-    ax.set_title(f"[{tag}] {res['symbol']} ({res['tf']} / {scale_txt}) | Near Lv {res['best_lv']} ({res['best_dist']}%)")
+    ax.set_title(f"[{tag}] {res['symbol']} ({res['tf']} / LIN) | Near Lv {res['best_lv']} ({res['best_dist']}%)")
     ax.set_ylim(df["low"].min() * 0.96, df["high"].max() * 1.04)
     ax.grid(True, which="both", alpha=0.3)
     ax.legend(loc="upper left", ncol=3, fontsize=8)
@@ -266,38 +261,34 @@ def format_summary_lines(items):
 
 def main():
     t0 = time.time()
-    print("[1/4] 업비트-바이낸스 공통 종목 조회 중...", flush=True)
-    all_coins = get_all_matched_symbols()
+    all_coins = get_top_matched_symbols(MAX_COINS)
     tasks = [(coin, tf, cfg) for coin in all_coins for tf, cfg in TIMEFRAMES.items()]
-    print(f"[2/4] 총 {len(all_coins)}개 종목 × 3개 봉 ({len(tasks)}개 차트) 고속 스캔 시작...", flush=True)
 
     results = []
-    with ThreadPoolExecutor(max_workers=12) as executor:
+    with ThreadPoolExecutor(max_workers=15) as executor:
         for res in executor.map(analyze_task, tasks):
             if res is not None:
                 results.append(res)
 
     elapsed = round(time.time() - t0, 1)
-    print(f"[3/4] 스캔 완료 ({elapsed}초 소요) - 포착된 신호: {len(results)}개", flush=True)
 
     if not results:
         if EVENT_NAME == "workflow_dispatch":
             send_telegram_text(
-                f"✅ <b>수동 스캔 테스트 완료! ({elapsed}초 소요)</b>\n"
-                f"업비트 전 종목({len(all_coins)}개 × 1H/4H/1D 선형)을 검사했으나, "
-                f"현재 채널 선 ±{THRESHOLD_PCT}% 이내로 근접한 종목은 0개입니다."
+                f"✅ <b>수동 스캔 완료 ({elapsed}초 소요)</b>\n"
+                f"상위 {len(all_coins)}개 종목(1H/4H/1D 선형) 검사 결과, "
+                f"현재 채널 선 ±{THRESHOLD_PCT}% 이내 근접 종목은 0개입니다."
             )
         return
 
     top30_res = sorted([r for r in results if r["is_top30"]], key=lambda x: abs(x["best_dist"]))
     other_res = sorted([r for r in results if not r["is_top30"]], key=lambda x: abs(x["best_dist"]))
 
-    print("[4/4] 텔레그램 알림 전송 중...", flush=True)
-    msg_parts = [f"📊 <b>피보나치 채널 리테스트 스캔 ({elapsed}초 완료)</b>"]
+    msg_parts = [f"📊 <b>피보나치 채널 스캔 완료 ({elapsed}초)</b>"]
     if top30_res:
         msg_parts.append("\n🔥 <b>[업비트 거래대금 TOP 30]</b>\n" + format_summary_lines(top30_res))
     if other_res:
-        msg_parts.append("\n📌 <b>[업비트 기타 전체 (31위 이하)]</b>\n" + format_summary_lines(other_res[:20]))
+        msg_parts.append("\n📌 <b>[업비트 31~80위]</b>\n" + format_summary_lines(other_res[:20]))
 
     send_telegram_text("\n".join(msg_parts))
     time.sleep(0.3)
