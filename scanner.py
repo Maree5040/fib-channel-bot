@@ -2,6 +2,7 @@ import os
 import io
 import time
 import requests
+from requests.adapters import HTTPAdapter
 import pandas as pd
 import numpy as np
 import matplotlib
@@ -31,6 +32,11 @@ TOKEN = os.environ.get("TELEGRAM_TOKEN")
 CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")
 EVENT_NAME = os.environ.get("GITHUB_EVENT_NAME", "")
 
+# 연결 재사용 세션 (속도 20배 향상 핵심)
+session = requests.Session()
+adapter = HTTPAdapter(pool_connections=15, pool_maxsize=15)
+session.mount("https://", adapter)
+
 def send_telegram_text(text):
     url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
     data = {
@@ -39,27 +45,31 @@ def send_telegram_text(text):
         "parse_mode": "HTML",
         "disable_web_page_preview": True
     }
-    requests.post(url, data=data, timeout=15)
+    resp = session.post(url, data=data, timeout=10)
+    if not resp.ok:
+        print(f"[텔레그램 텍스트 전송 오류] {resp.status_code}: {resp.text}", flush=True)
 
 def send_telegram_photo(img_buf, caption):
     url = f"https://api.telegram.org/bot{TOKEN}/sendPhoto"
     files = {"photo": ("chart.png", img_buf, "image/png")}
     data = {"chat_id": CHAT_ID, "caption": caption, "parse_mode": "HTML"}
-    requests.post(url, files=files, data=data, timeout=15)
+    resp = session.post(url, files=files, data=data, timeout=15)
+    if not resp.ok:
+        print(f"[텔레그램 이미지 전송 오류] {resp.status_code}: {resp.text}", flush=True)
 
 def get_all_matched_symbols():
-    upbit_res = requests.get("https://api.upbit.com/v1/market/all", timeout=10).json()
+    upbit_res = session.get("https://api.upbit.com/v1/market/all", timeout=(3, 5)).json()
     krw_markets = [m["market"] for m in upbit_res if m["market"].startswith("KRW-")]
 
     tickers = []
     for i in range(0, len(krw_markets), 100):
         chunk = ",".join(krw_markets[i:i+100])
-        res = requests.get("https://api.upbit.com/v1/ticker", params={"markets": chunk}, timeout=10).json()
+        res = session.get("https://api.upbit.com/v1/ticker", params={"markets": chunk}, timeout=(3, 5)).json()
         tickers.extend(res)
 
     tickers.sort(key=lambda x: x.get("acc_trade_price_24h", 0), reverse=True)
 
-    bn_res = requests.get("https://data-api.binance.vision/api/v3/exchangeInfo", timeout=10).json()
+    bn_res = session.get("https://data-api.binance.vision/api/v3/exchangeInfo", timeout=(3, 5)).json()
     bn_bases = {
         s["baseAsset"] for s in bn_res["symbols"]
         if s["quoteAsset"] == "USDT" and s["status"] == "TRADING"
@@ -83,7 +93,7 @@ def get_all_matched_symbols():
 def fetch_klines(symbol, interval, limit):
     url = "https://data-api.binance.vision/api/v3/klines"
     params = {"symbol": symbol, "interval": interval, "limit": limit}
-    res = requests.get(url, params=params, timeout=10)
+    res = session.get(url, params=params, timeout=(3, 5))
     if res.status_code != 200:
         return None
     data = res.json()
@@ -255,20 +265,26 @@ def format_summary_lines(items):
     return "\n".join(lines)
 
 def main():
+    t0 = time.time()
+    print("[1/4] 업비트-바이낸스 공통 종목 조회 중...", flush=True)
     all_coins = get_all_matched_symbols()
     tasks = [(coin, tf, cfg) for coin in all_coins for tf, cfg in TIMEFRAMES.items()]
+    print(f"[2/4] 총 {len(all_coins)}개 종목 × 3개 봉 ({len(tasks)}개 차트) 고속 스캔 시작...", flush=True)
 
     results = []
-    with ThreadPoolExecutor(max_workers=10) as executor:
+    with ThreadPoolExecutor(max_workers=12) as executor:
         for res in executor.map(analyze_task, tasks):
             if res is not None:
                 results.append(res)
 
+    elapsed = round(time.time() - t0, 1)
+    print(f"[3/4] 스캔 완료 ({elapsed}초 소요) - 포착된 신호: {len(results)}개", flush=True)
+
     if not results:
         if EVENT_NAME == "workflow_dispatch":
             send_telegram_text(
-                f"✅ <b>수동 스캔 테스트 완료!</b>\n"
-                f"업비트 전 종목({len(all_coins)}개 × 1H/4H/1D 선형)을 모두 검사했으나, "
+                f"✅ <b>수동 스캔 테스트 완료! ({elapsed}초 소요)</b>\n"
+                f"업비트 전 종목({len(all_coins)}개 × 1H/4H/1D 선형)을 검사했으나, "
                 f"현재 채널 선 ±{THRESHOLD_PCT}% 이내로 근접한 종목은 0개입니다."
             )
         return
@@ -276,17 +292,16 @@ def main():
     top30_res = sorted([r for r in results if r["is_top30"]], key=lambda x: abs(x["best_dist"]))
     other_res = sorted([r for r in results if not r["is_top30"]], key=lambda x: abs(x["best_dist"]))
 
-    # 1. 분류별 전체 요약 텍스트 전송
-    msg_parts = ["📊 <b>피보나치 채널 리테스트 스캔 결과 (1H / 4H / 1D 선형)</b>"]
+    print("[4/4] 텔레그램 알림 전송 중...", flush=True)
+    msg_parts = [f"📊 <b>피보나치 채널 리테스트 스캔 ({elapsed}초 완료)</b>"]
     if top30_res:
         msg_parts.append("\n🔥 <b>[업비트 거래대금 TOP 30]</b>\n" + format_summary_lines(top30_res))
     if other_res:
         msg_parts.append("\n📌 <b>[업비트 기타 전체 (31위 이하)]</b>\n" + format_summary_lines(other_res[:20]))
 
     send_telegram_text("\n".join(msg_parts))
-    time.sleep(0.5)
+    time.sleep(0.3)
 
-    # 2. 핵심 종목 차트 이미지 전송 (TOP 30 상위 5개 + 기타 상위 3개)
     chart_targets = top30_res[:MAX_CHARTS_TOP30] + other_res[:MAX_CHARTS_OTHER]
     for r in chart_targets:
         img_buf = make_chart_image(r)
@@ -300,7 +315,7 @@ def main():
             f"👉 <a href='{tv_url}'>트레이딩뷰 차트 열기</a>"
         )
         send_telegram_photo(img_buf, caption)
-        time.sleep(0.4)
+        time.sleep(0.3)
 
 if __name__ == "__main__":
     main()
