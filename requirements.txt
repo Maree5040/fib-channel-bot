@@ -1,0 +1,6 @@
+Plaintext
+
+requests
+pandas
+numpy
+matplotlib
