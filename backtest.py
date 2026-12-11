@@ -12,16 +12,16 @@ import matplotlib.pyplot as plt
 from concurrent.futures import ThreadPoolExecutor
 
 # ==========================================
-# [백테스트 v4 설정] 리스크 2% 사이징 + 15m/1h/4h 핵심선 + 트레일링 익절
+# [백테스트 v5 설정] 15m/1h 전용 + 리스크 3% 사이징 + 60/25/15 분할익절
 # ==========================================
 START_KST_STR = "2026-11-11 08:00:00"
 MAX_COINS = 80
 LEVERAGE = 30
 ROUND_TRIP_FEE_PCT = 0.08       # 왕복 수수료 (0.08% -> 30배 ROE -2.4%)
 
-# [자금 관리 핵심] 건당 손절 시 총시드의 2.0%만 잃도록 투입 비중 자동 계산
-RISK_PER_TRADE_PCT = 2.0        # 1회 최대 손실 허용치 (총시드 대비 2.0%)
-MAX_MARGIN_ALLOC_PCT = 12.0     # 1회 최대 증거금 투입 상한 (총시드 대비 12.0%)
+# [자금 관리] 건당 손절 시 총시드의 3.0% 손실 고정 (증거금 상한 18%)
+RISK_PER_TRADE_PCT = 3.0        # 1회 최대 손실 허용치 (총시드 대비 3.0%)
+MAX_MARGIN_ALLOC_PCT = 18.0     # 1회 최대 증거금 투입 상한 (총시드 대비 18.0%)
 
 # [포트폴리오 & 서킷 브레이커]
 MAX_OPEN_POSITIONS = 3          # 최대 동시 보유 3종목
@@ -29,27 +29,29 @@ COOLDOWN_HOURS = 8              # 동일 종목 청산 후 8시간 재진입 금
 STREAK_LIMIT = 2                # 24시간 내 2연속 손절 시
 PAUSE_HOURS_ON_STREAK = 24      # 24시간 매매 중단
 
-TF_CONFIGS = {
+# 4h는 상위 추세 필터로만 활용하고, 진입은 승률이 검증된 15m / 1h에서만 실행
+ENTRY_TF_CONFIGS = {
     "15m": {"limit": 300, "swing": 5, "min_gap": 20, "max_drop": 0.25, "max_sl": 1.5, "ms": 900_000},
     "1h":  {"limit": 300, "swing": 5, "min_gap": 18, "max_drop": 0.35, "max_sl": 1.8, "ms": 3600_000},
-    "4h":  {"limit": 240, "swing": 4, "min_gap": 14, "max_drop": 0.50, "max_sl": 1.8, "ms": 14400_000},
 }
+FILTER_4H_MS = 14400_000
 
 VOL_MULT = 1.0
 ALLOW_WICK_PCT = 1.5
 MAX_SPIKE_WICK = 0.08
 
 MIN_SL_PCT = 0.45               # 최소 손절폭 (-0.45% 미만 노이즈 차단)
-TP1_RR_MULT = 1.1               # TP1 = 손절폭의 1.1배 (최소 +1.3%)
-MIN_TP1_PCT = 1.3
-TRAIL_PCT = 1.2                 # 잔여 20% 물량 고점 대비 -1.2% 트레일링 스탑
+TP1_RR_MULT = 1.2               # TP1 = 손절폭의 1.2배 (60% 익절 + 본절 이동)
+MIN_TP1_PCT = 1.4               # TP1 최소 상승폭 (+1.4% -> 30배 +42% ROE)
+TP2_RR_MULT = 2.0               # TP2 = 손절폭의 2.0배 (25% 추가 익절)
+MIN_TP2_PCT = 2.0               # TP2 최소 상승폭 (+2.0% -> 30배 +60% ROE)
+TRAIL_PCT = 1.2                 # 잔여 15% 물량 고점 대비 -1.2% 트레일링 스탑
 
 ENTRY_MIN_PCT = -0.40           # 지지선 아래 꼬리 허용 (-0.40%)
 ENTRY_MAX_PCT = 0.25            # 지지선 위 진입 허용 (+0.25%)
-MIN_TP2_PCT = 2.4               # TP2(+0.5선) 최소 기대 수익률
 MAX_RSI = 56.0                  # 눌림목 구간만 허용
 
-# 승률 100% 검증된 핵심 정수 레벨(0.0, 1.0, 2.0) 전용
+# 핵심 정수 레벨(0.0, 1.0, 2.0) 전용
 ENTRY_LEVELS = [0.0, 1.0, 2.0]
 # ==========================================
 
@@ -89,7 +91,7 @@ def send_telegram_text(text):
 
 def send_telegram_photo(img_buf, caption):
     url = f"https://api.telegram.org/bot{TOKEN}/sendPhoto"
-    files = {"photo": ("backtest_v4.png", img_buf, "image/png")}
+    files = {"photo": ("backtest_v5.png", img_buf, "image/png")}
     data = {"chat_id": CHAT_ID, "caption": caption, "parse_mode": "HTML"}
     resp = session.post(url, files=files, data=data, timeout=15)
     resp.raise_for_status()
@@ -193,12 +195,17 @@ def fetch_symbol_bundle(args):
     coin, start_ms, end_ms = args
     sym = coin["symbol"]
     bundle = {}
-    for tf, cfg in TF_CONFIGS.items():
+    for tf, cfg in ENTRY_TF_CONFIGS.items():
         buf_ms = (cfg["limit"] + 20) * cfg["ms"]
         df = fetch_klines_range(sym, tf, start_ms - buf_ms, end_ms)
         if df is None:
             return sym, None
         bundle[tf] = df
+
+    df_4h = fetch_klines_range(sym, "4h", start_ms - 100 * FILTER_4H_MS, end_ms)
+    if df_4h is None:
+        return sym, None
+    bundle["4h"] = df_4h
     return sym, bundle
 
 
@@ -233,7 +240,7 @@ def check_btc_at_time(btc_bundle, eval_ms):
 
 
 def evaluate_tf(coin, bundle, tf, eval_ms):
-    cfg = TF_CONFIGS[tf]
+    cfg = ENTRY_TF_CONFIGS[tf]
     df = bundle[tf]
     df1 = bundle["1h"]
     df4 = bundle["4h"]
@@ -242,7 +249,6 @@ def evaluate_tf(coin, bundle, tf, eval_ms):
     if end_idx < 85:
         return None
 
-    # 1. 빠른 사전 필터 (RSI & 반등 캔들 & 손절폭)
     x_last = end_idx - 1
     curr_rsi = float(df["rsi14"].iloc[x_last])
     if curr_rsi > MAX_RSI:
@@ -270,21 +276,13 @@ def evaluate_tf(coin, bundle, tf, eval_ms):
     if not np.isnan(v_ma_now) and not strong_bull and v_now > v_ma_now * 1.4:
         return None
 
-    # 4H의 경우 최근 3개 1시간봉 저점 기준으로 타이트한 구조적 손절 설정
-    if tf == "4h":
-        idx1_end = int(np.searchsorted(df1["close_time"].values, eval_ms, side="right"))
-        if idx1_end < 5:
-            return None
-        recent_low = float(np.min(df1["low"].values[idx1_end - 3:idx1_end]))
-    else:
-        recent_low = float(np.min(df["low"].values[x_last - 2:end_idx]))
-
+    recent_low = float(np.min(df["low"].values[x_last - 2:end_idx]))
     struct_sl = recent_low * 0.9965
     sl_dist_pct = (c_now - struct_sl) / c_now * 100.0
     if not (MIN_SL_PCT <= sl_dist_pct <= cfg["max_sl"]):
         return None
 
-    # 2. 상위 타임프레임 정배열/추세 필터
+    # 상위 타임프레임 정배열/추세 필터
     idx1 = int(np.searchsorted(df1["close_time"].values, eval_ms, side="right")) - 1
     idx4 = int(np.searchsorted(df4["close_time"].values, eval_ms, side="right")) - 1
 
@@ -303,7 +301,6 @@ def evaluate_tf(coin, bundle, tf, eval_ms):
             if c4 < ema20_4 * 0.985 and ema20_4 < ema50_4:
                 return None
 
-    # 3. 피보나치 채널 스윙 작도
     limit = cfg["limit"]
     start_idx = max(0, end_idx - limit)
     n = end_idx - start_idx
@@ -420,15 +417,15 @@ def evaluate_tf(coin, bundle, tf, eval_ms):
         if ch_upside_pct < MIN_TP2_PCT:
             continue
 
-        tp2_target_pct = min(ch_upside_pct, max(MIN_TP2_PCT, sl_dist_pct * 2.5))
+        tp2_target_pct = min(ch_upside_pct, max(MIN_TP2_PCT, sl_dist_pct * TP2_RR_MULT))
         tp2_price = c_now * (1.0 + tp2_target_pct / 100.0)
 
-        # 건당 손실 2.0% 고정 사이징 계산 (증거금 상한 12%)
+        # 건당 손실 3.0% 고정 사이징 계산 (증거금 상한 18%)
         sl_loss_roe = (sl_dist_pct + ROUND_TRIP_FEE_PCT) * LEVERAGE
         alloc_pct = min(MAX_MARGIN_ALLOC_PCT, (RISK_PER_TRADE_PCT / sl_loss_roe) * 100.0)
 
         rr_ratio = tp2_target_pct / sl_dist_pct
-        tf_bonus = 0.6 if tf == "4h" else (0.4 if tf == "1h" else 0.1)
+        tf_bonus = 0.4 if tf == "1h" else 0.15
         score = rr_ratio - abs(dist_pct) * 2.0 + tf_bonus + (0.6 if lv == 0.0 else 0.3)
         if curr_rsi <= 40.0:
             score += 0.5
@@ -467,7 +464,7 @@ def step_position(pos, bar_low, bar_high, exit_time_str):
         net_roe = (raw_pct - ROUND_TRIP_FEE_PCT) * LEVERAGE
         return net_roe * weight
 
-    # Stage 0: 100% 보유 -> SL 손절 또는 TP1(50% 익절 + 본절 이동)
+    # Stage 0: 100% 보유 -> SL 손절 또는 TP1(60% 익절 + 본절 이동)
     if pos["stage"] == 0:
         if bar_low <= pos["sl"]:
             pos["realized_roe"] += calc_roe(pos["sl"], 1.0)
@@ -477,34 +474,34 @@ def step_position(pos, bar_low, bar_high, exit_time_str):
             return True
 
         if bar_high >= pos["tp1"]:
-            pos["realized_roe"] += calc_roe(pos["tp1"], 0.50)
-            pos["rem"] = 0.50
-            pos["sl"] = entry * 1.0015
+            pos["realized_roe"] += calc_roe(pos["tp1"], 0.60)
+            pos["rem"] = 0.40
+            pos["sl"] = entry * 1.0018
             pos["peak"] = bar_high
             pos["stage"] = 1
 
-    # Stage 1: 50% 보유 -> 본절 청산 또는 TP2(30% 추가 익절 + 트레일링 전환)
+    # Stage 1: 40% 보유 -> 본절 청산 또는 TP2(25% 추가 익절 + 트레일링 전환)
     if pos["stage"] == 1:
         pos["peak"] = max(pos["peak"], bar_high)
         if bar_low <= pos["sl"]:
-            pos["realized_roe"] += calc_roe(pos["sl"], 0.50)
+            pos["realized_roe"] += calc_roe(pos["sl"], 0.40)
             pos["rem"] = 0.0
             pos["outcome"] = "TP1익절+본절"
             pos["exit_time"] = exit_time_str
             return True
 
         if bar_high >= pos["tp2"]:
-            pos["realized_roe"] += calc_roe(pos["tp2"], 0.30)
-            pos["rem"] = 0.20
+            pos["realized_roe"] += calc_roe(pos["tp2"], 0.25)
+            pos["rem"] = 0.15
             pos["sl"] = pos["tp1"]
             pos["stage"] = 2
 
-    # Stage 2: 20% 러너 물량 -> 고점 대비 -1.2% 트레일링 스탑
+    # Stage 2: 15% 러너 물량 -> 고점 대비 -1.2% 트레일링 스탑
     if pos["stage"] == 2:
         pos["peak"] = max(pos["peak"], bar_high)
         trail_sl = max(pos["sl"], pos["peak"] * (1.0 - TRAIL_PCT / 100.0))
         if bar_low <= trail_sl:
-            pos["realized_roe"] += calc_roe(trail_sl, 0.20)
+            pos["realized_roe"] += calc_roe(trail_sl, 0.15)
             pos["rem"] = 0.0
             pos["outcome"] = "TP2+트레일링"
             pos["exit_time"] = exit_time_str
@@ -526,7 +523,7 @@ def make_equity_chart(closed_trades, start_str, end_str, final_ret_pct):
     ax.axhline(0, color="#666666", linestyle="--", linewidth=1.0)
     ax.fill_between(xs, ys, 0, color=color, alpha=0.14)
     ax.set_title(
-        f"30x Backtest v4 Compounded Account Return ({start_str} ~ {end_str}) | Final: {final_ret_pct:+.2f}%"
+        f"30x Backtest v5 (15m/1h Only) Return ({start_str} ~ {end_str}) | Final: {final_ret_pct:+.2f}%"
     )
     ax.set_xlabel("Trade Number")
     ax.set_ylabel("Compounded Account Return (%)")
@@ -576,7 +573,7 @@ def main():
     closed_trades = []
     recent_sl_times = []
     pause_until_ms = 0
-    last_eval_idx = {(sym, tf): -1 for sym in bundles for tf in TF_CONFIGS}
+    last_eval_idx = {(sym, tf): -1 for sym in bundles for tf in ENTRY_TF_CONFIGS}
 
     for eval_ms in eval_times:
         dt_kst = datetime.fromtimestamp(eval_ms / 1000.0, tz=KST)
@@ -630,7 +627,7 @@ def main():
             if eval_ms < cooldown_until.get(sym, 0):
                 continue
 
-            for tf in TF_CONFIGS:
+            for tf in ENTRY_TF_CONFIGS:
                 df = bundles[sym][tf]
                 idx = int(np.searchsorted(df["close_time"].values, eval_ms, side="right")) - 1
                 if idx < 85 or idx == last_eval_idx[(sym, tf)]:
@@ -692,7 +689,7 @@ def main():
 
     if not closed_trades:
         send_telegram_text(
-            f"📊 <b>1개월 백테스트 v4 결과 ({elapsed}초)</b>\n"
+            f"📊 <b>1개월 백테스트 v5 결과 ({elapsed}초)</b>\n"
             f"• 기간: {START_KST_STR} ~ {end_kst_str}\n"
             f"• 조건을 통과한 진입 거래가 0건입니다."
         )
@@ -713,9 +710,9 @@ def main():
         mdd = min(mdd, dd)
 
     lines = [
-        f"📊 <b>30배율 고수익형 v4 백테스트 ({elapsed}초)</b>",
+        f"📊 <b>30배율 고수익형 v5 백테스트 ({elapsed}초)</b>",
         f"• 검증 기간: <code>2026-11-11 08:00</code> ~ <code>{end_kst_str}</code> (KST)",
-        f"• 자금 규칙: 건당 리스크 {RISK_PER_TRADE_PCT}% 고정 (비중 최대 {MAX_MARGIN_ALLOC_PCT}%) · 15m/1h/4h 핵심선",
+        f"• 개선 규칙: 15m/1h 전용 · 리스크 {RISK_PER_TRADE_PCT}% 고정 (상한 {MAX_MARGIN_ALLOC_PCT}%) · 60/25/15 익절",
         "",
         f"🏆 <b>[종합 성과 요약]</b>",
         f"• 총 거래 횟수: <b>{len(closed_trades)}회</b> (익절 {len(wins)}회 / 손절 {len(losses)}회)",
@@ -740,7 +737,7 @@ def main():
     chart_buf = make_equity_chart(closed_trades, "11/11 08:00", end_kst_str[5:], final_ret_pct)
     send_telegram_photo(
         chart_buf,
-        f"📈 <b>v4 복리 계좌 수익률 곡선</b> (총 {len(closed_trades)}거래 / 최종 <b>{final_ret_pct:+.2f}%</b>)"
+        f"📈 <b>v5 복리 계좌 수익률 곡선</b> (총 {len(closed_trades)}거래 / 최종 <b>{final_ret_pct:+.2f}%</b>)"
     )
 
 
