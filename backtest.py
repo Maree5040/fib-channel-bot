@@ -380,3 +380,306 @@ def evaluate_1h_with_4h_filter(coin, bundle, eval_ms):
         dist_pct = (curr_price - lv_price) / lv_price * 100.0
         if not (ENTRY_MIN_PCT <= dist_pct <= ENTRY_MAX_PCT):
             continue
+
+        if not (lows[-1] <= lv_price * 1.002 or lows[-2] <= lv_price_prev * 1.002):
+            continue
+
+        recent_line = (y1 + slope * (recent_idx - x1)) + lv * H_val
+        if not np.any(closes[recent_idx] > recent_line * 1.005):
+            continue
+
+        # TP1: 1.1R (최소 +1.4%) -> 70% 빠른 확정 익절 + 본절 이동
+        tp1_target_pct = max(MIN_TP1_PCT, sl_dist_pct * TP1_RR_MULT)
+        tp1_price = curr_price * (1.0 + tp1_target_pct / 100.0)
+
+        # TP2: 바로 위 0.5 단위 중간 저항선 (예: 0.0선 진입 -> 0.5선 목표)
+        ch_tp2_price = line0_now + (lv + 0.5) * H_val
+        ch_upside_pct = (ch_tp2_price - curr_price) / curr_price * 100.0
+        if ch_upside_pct < MIN_TP2_PCT:
+            continue
+
+        tp2_target_pct = min(ch_upside_pct, max(MIN_TP2_PCT, sl_dist_pct * 2.4))
+        tp2_price = curr_price * (1.0 + tp2_target_pct / 100.0)
+
+        rr_ratio = tp2_target_pct / sl_dist_pct
+        score = rr_ratio - abs(dist_pct) * 2.0 + (0.8 if lv == 0.0 else 0.4)
+        if curr_rsi <= 40.0:
+            score += 0.6
+        if coin["is_top30"]:
+            score += 0.3
+
+        if score > best_score:
+            best_score = score
+            best_match = (lv, curr_price, struct_sl, sl_dist_pct, tp1_price, tp2_price)
+
+    if best_match is None:
+        return None
+
+    lv, entry_p, sl_p, sl_pct, tp1_p, tp2_p = best_match
+    return {
+        "symbol": coin["symbol"],
+        "rank": coin["rank"],
+        "is_top30": coin["is_top30"],
+        "tf": "1h",
+        "lv": lv,
+        "entry": entry_p,
+        "sl": sl_p,
+        "sl_pct": sl_pct,
+        "tp1": tp1_p,
+        "tp2": tp2_p,
+        "score": best_score,
+    }
+
+
+def step_position(pos, bar_low, bar_high, exit_time_str):
+    entry = pos["entry"]
+    w1 = TP1_CLOSE_WEIGHT
+    w2 = round(1.0 - w1, 2)
+
+    def calc_roe(exit_p, weight):
+        raw_pct = (exit_p - entry) / entry * 100.0
+        net_roe = (raw_pct - ROUND_TRIP_FEE_PCT) * LEVERAGE
+        return net_roe * weight
+
+    if pos["stage"] == 0:
+        if bar_low <= pos["sl"]:
+            pos["realized_roe"] += calc_roe(pos["sl"], 1.0)
+            pos["rem"] = 0.0
+            pos["outcome"] = "SL손절"
+            pos["exit_time"] = exit_time_str
+            return True
+
+        if bar_high >= pos["tp1"]:
+            pos["realized_roe"] += calc_roe(pos["tp1"], w1)
+            pos["rem"] = w2
+            pos["sl"] = entry * 1.0015  # 본절(+0.15%) 스탑 이동
+            pos["stage"] = 1
+
+    if pos["stage"] == 1:
+        if bar_low <= pos["sl"]:
+            pos["realized_roe"] += calc_roe(pos["sl"], w2)
+            pos["rem"] = 0.0
+            pos["outcome"] = "TP1익절+본절"
+            pos["exit_time"] = exit_time_str
+            return True
+
+        if bar_high >= pos["tp2"]:
+            pos["realized_roe"] += calc_roe(pos["tp2"], w2)
+            pos["rem"] = 0.0
+            pos["outcome"] = "TP2완주"
+            pos["exit_time"] = exit_time_str
+            return True
+
+    return False
+
+
+def make_equity_chart(closed_trades, start_str, end_str):
+    fig, ax = plt.subplots(figsize=(10.5, 4.8))
+    xs = [0]
+    ys = [0.0]
+    cum = 0.0
+    for idx, t in enumerate(closed_trades, start=1):
+        cum += t["seed_pnl_pct"]
+        xs.append(idx)
+        ys.append(cum)
+
+    color = "#00c853" if cum >= 0 else "#ff1744"
+    ax.plot(xs, ys, marker="o", markersize=5, linewidth=2.2, color=color)
+    ax.axhline(0, color="#666666", linestyle="--", linewidth=1.0)
+    ax.fill_between(xs, ys, 0, color=color, alpha=0.14)
+    ax.set_title(f"30x Backtest v3 Cumulative Seed PnL ({start_str} ~ {end_str}) | Final: {cum:+.2f}%")
+    ax.set_xlabel("Trade Number")
+    ax.set_ylabel("Cumulative Seed Return (%)")
+    ax.grid(True, alpha=0.3)
+
+    buf = io.BytesIO()
+    plt.tight_layout()
+    plt.savefig(buf, format="png", dpi=130)
+    plt.close(fig)
+    buf.seek(0)
+    return buf
+
+
+def main():
+    if not TOKEN or not CHAT_ID:
+        raise RuntimeError("Telegram Secrets 설정이 필요합니다.")
+
+    t0 = time.time()
+    start_dt = datetime.strptime(START_KST_STR, "%Y-%m-%d %H:%M:%S").replace(tzinfo=KST)
+    start_ms = int(start_dt.timestamp() * 1000)
+    end_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+
+    coins = get_top_matched_symbols(MAX_COINS)
+    coin_map = {c["symbol"]: c for c in coins}
+
+    fetch_args = [(c, start_ms, end_ms) for c in coins]
+    if "BTCUSDT" not in coin_map:
+        fetch_args.append(({"symbol": "BTCUSDT", "rank": 1, "is_top30": True}, start_ms, end_ms))
+
+    bundles = {}
+    with ThreadPoolExecutor(max_workers=15) as executor:
+        for sym, b in executor.map(fetch_symbol_bundle, fetch_args):
+            if b is not None:
+                bundles[sym] = b
+
+    btc_bundle = bundles.get("BTCUSDT", {})
+    ref_1h = btc_bundle.get("1h")
+    if ref_1h is None:
+        raise RuntimeError("BTC 1H 과거 데이터 조회 실패")
+
+    sim_mask = (ref_1h["close_time"] >= start_ms) & (ref_1h["close_time"] <= end_ms)
+    eval_times = ref_1h.loc[sim_mask, "close_time"].tolist()
+
+    open_positions = {}
+    cooldown_until = {}
+    closed_trades = []
+    recent_sl_times = []
+    pause_until_ms = 0
+
+    for eval_ms in eval_times:
+        dt_kst = datetime.fromtimestamp(eval_ms / 1000.0, tz=KST)
+        time_str = dt_kst.strftime("%m/%d %H:%M")
+
+        # 1. 보유 포지션 익절/손절 처리
+        finished_syms = []
+        for sym, pos in open_positions.items():
+            df1 = bundles.get(sym, {}).get("1h")
+            if df1 is None:
+                continue
+            b_idx = int(np.searchsorted(df1["close_time"].values, eval_ms, side="right")) - 1
+            if b_idx < 0 or df1["close_time"].iloc[b_idx] != eval_ms:
+                continue
+            bar_low = float(df1["low"].iloc[b_idx])
+            bar_high = float(df1["high"].iloc[b_idx])
+            if step_position(pos, bar_low, bar_high, time_str):
+                pos["seed_pnl_pct"] = pos["realized_roe"] * (SEED_ALLOC_PCT / 100.0)
+                closed_trades.append(pos)
+                finished_syms.append(sym)
+                cooldown_until[sym] = eval_ms + COOLDOWN_HOURS * 3600_000
+
+                # 연쇄 손절 서킷 브레이커 갱신
+                if pos["outcome"] == "SL손절":
+                    recent_sl_times.append(eval_ms)
+                    recent_sl_times = [t for t in recent_sl_times if eval_ms - t <= 24 * 3600_000]
+                    if len(recent_sl_times) >= STREAK_LIMIT:
+                        pause_until_ms = eval_ms + PAUSE_HOURS_ON_STREAK * 3600_000
+                        recent_sl_times = []
+                else:
+                    recent_sl_times = []
+
+        for sym in finished_syms:
+            del open_positions[sym]
+
+        # 2. 서킷 브레이커 / 동시 보유 한도 / BTC 추세 필터 확인
+        if eval_ms < pause_until_ms:
+            continue
+        if len(open_positions) >= MAX_OPEN_POSITIONS:
+            continue
+        if not check_btc_at_time(btc_bundle, eval_ms):
+            continue
+
+        candidates = []
+        for c in coins:
+            sym = c["symbol"]
+            if sym in open_positions or sym not in bundles:
+                continue
+            if eval_ms < cooldown_until.get(sym, 0):
+                continue
+
+            sig = evaluate_1h_with_4h_filter(c, bundles[sym], eval_ms)
+            if sig is not None:
+                candidates.append(sig)
+
+        slots_left = MAX_OPEN_POSITIONS - len(open_positions)
+        for sig in sorted(candidates, key=lambda x: x["score"], reverse=True)[:slots_left]:
+            sym = sig["symbol"]
+            open_positions[sym] = {
+                "symbol": sym,
+                "rank": sig["rank"],
+                "tf": sig["tf"],
+                "lv": sig["lv"],
+                "entry_time": time_str,
+                "exit_time": "-",
+                "entry": sig["entry"],
+                "sl": sig["sl"],
+                "tp1": sig["tp1"],
+                "tp2": sig["tp2"],
+                "stage": 0,
+                "rem": 1.0,
+                "realized_roe": 0.0,
+                "seed_pnl_pct": 0.0,
+                "outcome": "보유중",
+            }
+
+    last_ms = eval_times[-1]
+    last_time_str = datetime.fromtimestamp(last_ms / 1000.0, tz=KST).strftime("%m/%d %H:%M")
+    for sym, pos in list(open_positions.items()):
+        df1 = bundles.get(sym, {}).get("1h")
+        if df1 is not None:
+            cur_p = float(df1["close"].iloc[-1])
+            raw_pct = (cur_p - pos["entry"]) / pos["entry"] * 100.0
+            net_roe = (raw_pct - ROUND_TRIP_FEE_PCT) * LEVERAGE
+            pos["realized_roe"] += net_roe * pos["rem"]
+        pos["seed_pnl_pct"] = pos["realized_roe"] * (SEED_ALLOC_PCT / 100.0)
+        pos["outcome"] = "진행중(평가)"
+        pos["exit_time"] = last_time_str
+        closed_trades.append(pos)
+
+    elapsed = round(time.time() - t0, 1)
+    end_kst_str = datetime.fromtimestamp(last_ms / 1000.0, tz=KST).strftime("%Y-%m-%d %H:%M")
+
+    if not closed_trades:
+        send_telegram_text(
+            f"📊 <b>1개월 백테스트 v3 결과 ({elapsed}초)</b>\n"
+            f"• 기간: {START_KST_STR} ~ {end_kst_str}\n"
+            f"• 엄격한 필터 적용 결과 진입 조건을 통과한 거래가 0건입니다."
+        )
+        return
+
+    wins = [t for t in closed_trades if t["realized_roe"] > 0]
+    losses = [t for t in closed_trades if t["realized_roe"] <= 0]
+    win_rate = len(wins) / len(closed_trades) * 100.0
+    total_seed_pnl = sum(t["seed_pnl_pct"] for t in closed_trades)
+    avg_win_roe = np.mean([t["realized_roe"] for t in wins]) if wins else 0.0
+    avg_loss_roe = np.mean([t["realized_roe"] for t in losses]) if losses else 0.0
+
+    cum, peak, mdd = 0.0, 0.0, 0.0
+    for t in closed_trades:
+        cum += t["seed_pnl_pct"]
+        peak = max(peak, cum)
+        mdd = min(mdd, cum - peak)
+
+    lines = [
+        f"📊 <b>30배율 실전 로직 v3 백테스트 ({elapsed}초)</b>",
+        f"• 검증 기간: <code>2026-11-11 08:00</code> ~ <code>{end_kst_str}</code> (KST)",
+        f"• 핵심 규칙: 핵심선(0/1/2) 전용 · 최대 {MAX_OPEN_POSITIONS}종목 · 2연패 시 24h 휴식 · TP1 70%익절",
+        "",
+        f"🏆 <b>[종합 성과 요약]</b>",
+        f"• 총 거래 횟수: <b>{len(closed_trades)}회</b> (익절 {len(wins)}회 / 손절 {len(losses)}회)",
+        f"• 승률: <b>{win_rate:.1f}%</b>",
+        f"• 평균 익절 ROE: <b>+{avg_win_roe:.1f}%</b> / 평균 손절 ROE: <b>{avg_loss_roe:.1f}%</b>",
+        f"• 최대 낙폭(MDD): <b>{mdd:.2f}%</b> (전체 시드 기준)",
+        f"• <b>최종 누적 시드 수익률: {total_seed_pnl:+.2f}%</b>",
+        "",
+        f"📝 <b>[전체 거래 상세 내역]</b>"
+    ]
+
+    for idx, t in enumerate(closed_trades, start=1):
+        icon = "🟢" if t["realized_roe"] > 0 else "🔴"
+        lines.append(
+            f"{idx}. {icon} <b>{t['symbol']}</b> [{t['lv']}선] "
+            f"({t['entry_time']}→{t['exit_time']}) | "
+            f"<b>{t['outcome']}</b> | ROE <b>{t['realized_roe']:+.1f}%</b> (시드 {t['seed_pnl_pct']:+.2f}%)"
+        )
+
+    send_telegram_text("\n".join(lines))
+
+    chart_buf = make_equity_chart(closed_trades, "11/11 08:00", end_kst_str[5:])
+    send_telegram_photo(
+        chart_buf,
+        f"📈 <b>v3 누적 시드 수익률 곡선</b> (총 {len(closed_trades)}거래 / 최종 <b>{total_seed_pnl:+.2f}%</b>)"
+    )
+
+
+if __name__ == "__main__":
+    main()
