@@ -2,7 +2,7 @@ name: Auto Fib Channel Scanner
 
 on:
   schedule:
-    - cron: '1 * * * *'
+    - cron: '1,16,31,46 * * * *'
   workflow_dispatch:
 
 jobs:
