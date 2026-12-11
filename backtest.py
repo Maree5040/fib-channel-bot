@@ -12,7 +12,7 @@ import matplotlib.pyplot as plt
 from concurrent.futures import ThreadPoolExecutor
 
 # ==========================================
-# [코인 5년 백테스트 v11.5 설정] 4H/1D 추세 추종 돌파 (MDD 축소형)
+# [코인 5년 백테스트 v11.6 설정] v11.5 진입 필터 + v11 청산(BE 1.5R) 결합
 # ==========================================
 START_KST_STR = "2021-12-11 08:00:00"
 MAX_COINS = 80                  # 4H/1D 기준 5년 전 구간 80종목 전체 검증
@@ -23,7 +23,7 @@ ROUND_TRIP_FEE_PCT = 0.08       # 왕복 수수료 (0.08% -> 5배 ROE -0.4%)
 RISK_PER_TRADE_PCT = 2.0        # 1회 최대 손실 허용치 (시드 대비 2.0%)
 MAX_MARGIN_ALLOC_PCT = 30.0     # 1회 최대 증거금 투입 상한 (시드 대비 30.0%)
 
-# [포트폴리오 & 서킷 브레이커 — v11.5 일일 1종목 제한 적용]
+# [포트폴리오 & 서킷 브레이커 — v11.5 일일 1종목 제한 유지]
 MAX_OPEN_POSITIONS = 3          # 최대 동시 보유 3종목
 MAX_ENTRIES_PER_DAY = 1         # 하루(KST) 최대 신규 진입 1종목 (가짜 돌파 동시 손절 방어)
 COOLDOWN_HOURS = 24             # 동일 종목 청산 후 24시간 재진입 금지
@@ -36,14 +36,14 @@ VOL_BREAKOUT_MULT = 1.3         # 돌파 캔들 거래량 >= 20봉 평균 거래
 MIN_ADX = 20.0                  # 추세 강도 ADX(14) 20 이상 및 상승 중일 때만 진입
 MAX_EXT_ATR = 3.2               # 개별 코인 4H EMA20 대비 3.2 ATR 초과 급등 과열 추격 방지
 
-# [BTC 1D 과열 이격 필터 — v11.5 신규]
+# [BTC 1D 과열 이격 필터 — v11.5 검증 필터 유지]
 BTC_1D_MAX_EXT_PCT = 28.0       # BTC 일봉 종가가 1D EMA50 대비 +28% 초과 과열 시 신규 진입 중단
 BTC_1D_MAX_RSI = 78.0           # BTC 일봉 RSI(14) 78 초과 극과열 구간 신규 진입 중단
 
 ATR_INIT_SL_MULT = 2.2          # 초기 손절폭 = 진입가 - 2.2 x ATR(14)
 MIN_SL_PCT = 2.5                # 최소 손절폭 (2.5% -> 5배 ROE -12.9%)
 MAX_SL_PCT = 9.0                # 최대 손절폭 (9.0% -> 5배 ROE -45.4%)
-BE_TRIGGER_R = 1.0              # [v11.5 개선] 수익 +1.0R 도달 시 즉시 본절 스탑 활성화 (기존 1.5R)
+BE_TRIGGER_R = 1.5              # [v11.6 복원] 수익 +1.5R 도달 시 본절 스탑 활성화 (대형 추세 보존)
 ATR_TRAIL_MULT = 2.8            # 샹들리에 트레일링 스탑 = 최고가 - 2.8 x ATR(14)
 
 FILTER_4H_MS = 14400_000
@@ -86,7 +86,7 @@ def send_telegram_text(text):
 
 def send_telegram_photo(img_buf, caption):
     url = f"https://api.telegram.org/bot{TOKEN}/sendPhoto"
-    files = {"photo": ("backtest_5y_v11_5_trend.png", img_buf, "image/png")}
+    files = {"photo": ("backtest_5y_v11_6_trend.png", img_buf, "image/png")}
     data = {"chat_id": CHAT_ID, "caption": caption, "parse_mode": "HTML"}
     resp = session.post(url, files=files, data=data, timeout=15)
     resp.raise_for_status()
@@ -317,15 +317,15 @@ def step_trend_position(pos, bar_low, bar_high, curr_atr, exit_time_str, exit_ym
         pos["exit_time"] = exit_time_str
         pos["exit_ym"] = exit_ym
         pos["exit_y"] = exit_y
-        if net_roe > 0.3:
-            pos["outcome"] = "트레일링익절"
-        elif pos["be_active"] and net_roe >= -0.5:
+        if pos["be_active"] and exit_p <= entry * 1.003:
             pos["outcome"] = "본절방어"
+        elif net_roe > 0:
+            pos["outcome"] = "트레일링익절"
         else:
             pos["outcome"] = "SL손절"
         return True
 
-    # 2. 고점 갱신 및 +1.0R 본절 스탑 활성화
+    # 2. 고점 갱신 및 +1.5R 본절 스탑 활성화
     if bar_high > pos["peak"]:
         pos["peak"] = bar_high
 
@@ -374,7 +374,7 @@ def make_5y_report_chart(closed_trades, yearly_rows, monthly_rows, start_str, en
         ax1.text(x_pos + 0.4, y_top_label, y_lbl, fontsize=8, color="#555555")
 
     ax1.set_title(
-        f"5-Year Trend Breakout v11.5 (BE 1.0R · 1/Day · BTC Overheat Filter) ({start_str} ~ {end_str}) | Trades: {len(closed_trades)}"
+        f"5-Year Trend Breakout v11.6 (1/Day + BTC Filter + BE 1.5R) ({start_str} ~ {end_str}) | Trades: {len(closed_trades)}"
     )
     ax1.set_xlabel("Trade Number")
     ax1.set_ylabel("Cumulative Return (%)")
@@ -527,7 +527,7 @@ def main():
             for sym in finished_syms:
                 del open_positions[sym]
 
-        # 2. 신규 추세 돌파 진입 검토 (일일 1종목 상한 + BTC 과열 이격 필터 적용)
+        # 2. 신규 추세 돌파 진입 검토 (일일 1종목 상한 + BTC 과열 이격 필터 유지)
         if not step_cands or not btc_macro_mask[step_i]:
             continue
         if eval_ms < pause_until_ms:
@@ -623,20 +623,20 @@ def main():
 
     if not closed_trades:
         send_telegram_text(
-            f"📊 <b>5년 백테스트 v11.5 (MDD 축소형) 결과 ({elapsed}초)</b>\n"
+            f"📊 <b>5년 백테스트 v11.6 (조합 검증형) 결과 ({elapsed}초)</b>\n"
             f"• 조회 코인: {analyzed_coins}개 | 진입 거래 0건"
         )
         return
 
-    wins = [t for t in closed_trades if t["realized_roe"] > 0]
-    losses = [t for t in closed_trades if t["realized_roe"] <= 0]
+    trend_wins = [t for t in closed_trades if t["outcome"] == "트레일링익절"]
     be_saves = [t for t in closed_trades if t["outcome"] == "본절방어"]
     full_sls = [t for t in closed_trades if t["outcome"] == "SL손절"]
+    pos_trades = [t for t in closed_trades if t["realized_roe"] > 0]
 
-    win_rate = len(wins) / len(closed_trades) * 100.0
+    win_rate = len(pos_trades) / len(closed_trades) * 100.0
     final_comp_pct = equity - 100.0
     simple_pct = sum(t["seed_pnl_pct"] for t in closed_trades)
-    avg_win_roe = np.mean([t["realized_roe"] for t in wins]) if wins else 0.0
+    avg_win_roe = np.mean([t["realized_roe"] for t in trend_wins]) if trend_wins else 0.0
     avg_loss_roe = np.mean([t["realized_roe"] for t in full_sls]) if full_sls else 0.0
     rr_ratio = abs(avg_win_roe / avg_loss_roe) if avg_loss_roe != 0 else 0.0
 
@@ -698,14 +698,14 @@ def main():
     top_winners = sorted(closed_trades, key=lambda x: x["seed_pnl_pct"], reverse=True)[:5]
 
     lines = [
-        f"📊 <b>코인 5배율 v11.5 (MDD 축소형 추세 돌파) 5년 백테스트 ({elapsed}초)</b>",
+        f"📊 <b>코인 5배율 v11.6 (일일1종목+과열필터+BE 1.5R) 5년 백테스트 ({elapsed}초)</b>",
         f"• 검증 기간: <code>2021-12-11 08:00</code> ~ <code>{end_kst_str}</code> (KST)",
-        f"• 고도화 규칙: 상위 {analyzed_coins}개 · BE 1.0R · 일일 1종목 제한 · BTC 1D 과열 필터",
+        f"• 조합 규칙: 상위 {analyzed_coins}개 · 일일 1종목 제한 · BTC 1D 과열 필터 · BE 1.5R 복원",
         "",
         f"🏆 <b>[5년 종합 성과 요약]</b>",
-        f"• 총 거래 횟수: <b>{len(closed_trades)}회</b> (익절 {len(wins)}회 / 본절방어 {len(be_saves)}회 / 손절 {len(full_sls)}회)",
-        f"• 전체 승률: <b>{win_rate:.1f}%</b> | 평균 손익비: <b>{rr_ratio:.2f} : 1</b>",
-        f"• 평균 익절 ROE: <b>+{avg_win_roe:.1f}%</b> / 평균 손절 ROE: <b>{avg_loss_roe:.1f}%</b>",
+        f"• 총 거래 횟수: <b>{len(closed_trades)}회</b> (추세익절 {len(trend_wins)}회 / 본절방어 {len(be_saves)}회 / 손절 {len(full_sls)}회)",
+        f"• 전체 승률: <b>{win_rate:.1f}%</b> | 추세 손익비: <b>{rr_ratio:.2f} : 1</b>",
+        f"• 평균 추세익절 ROE: <b>+{avg_win_roe:.1f}%</b> / 평균 손절 ROE: <b>{avg_loss_roe:.1f}%</b>",
         f"• 5년 최대 낙폭(MDD): <b>{mdd:.2f}%</b>",
         f"• 단리 누적 수익률 (원금 고정): <b>{simple_pct:+.2f}%</b>",
         f"• <b>복리 최종 계좌 수익률: {final_comp_pct:+.2f}%</b>",
@@ -740,7 +740,7 @@ def main():
     lines.append("")
     lines.append(f"📝 <b>[최근 20건 거래 상세 내역]</b> (전체 {len(closed_trades)}건 중 최근순)")
     for idx, t in enumerate(closed_trades[-20:], start=max(1, len(closed_trades) - 19)):
-        icon = "🟢" if t["realized_roe"] > 0 else ("🟡" if t["outcome"] == "본절방어" else "🔴")
+        icon = "🟢" if t["outcome"] == "트레일링익절" else ("🟡" if t["outcome"] == "본절방어" else "🔴")
         lines.append(
             f"{idx}. {icon} <b>{t['symbol']}</b> [4h돌파·SL-{t['sl_pct']:.1f}%·비중{t['alloc_pct']:.1f}%] "
             f"({t['entry_time']}→{t['exit_time']}) | "
@@ -754,7 +754,7 @@ def main():
     )
     send_telegram_photo(
         chart_buf,
-        f"📈 <b>코인 5년 v11.5 추세 추종 돌파 수익률 곡선</b> (복리 <b>{final_comp_pct:+.2f}%</b> / MDD <b>{mdd:.2f}%</b>)"
+        f"📈 <b>코인 5년 v11.6 추세 돌파 수익률 곡선</b> (복리 <b>{final_comp_pct:+.2f}%</b> / MDD <b>{mdd:.2f}%</b>)"
     )
 
 
