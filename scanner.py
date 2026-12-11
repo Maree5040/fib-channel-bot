@@ -12,7 +12,7 @@ from matplotlib.ticker import FuncFormatter
 from concurrent.futures import ThreadPoolExecutor
 
 # ==========================================
-# [사용자 설정 파라미터] 30배율(-2% 손절) 지지 반등 전용
+# [사용자 설정 파라미터] 30배율 실전 주문표 & 분할 익절 구조
 # ==========================================
 MAX_COINS = 80              # 업비트 거래대금 상위 80개 (1~30위: TOP 30 / 31~80위: 기타)
 
@@ -26,11 +26,15 @@ VOL_MULT = 1.0              # 2번 고점 거래량 배수 (평균 대비)
 ALLOW_WICK_PCT = 1.5        # 0선 꼬리 침범 허용치 (%)
 MAX_SPIKE_WICK = 0.08       # 몸통 대비 위꼬리 8% 초과 1일 펌핑 캔들 제외
 
-# [30배율 타점 & 손익비 핵심 설정]
-STOP_LOSS_PCT = 2.0         # 기준 손절폭 (-2.0%)
+# [30배율 포지션 & 리스크 관리 설정]
+LEVERAGE = 30               # 기준 레버리지 (30배)
+MAX_SL_PCT = 2.0            # 허용 최대 손절폭 (-2.0%)
+MIN_SL_PCT = 0.4            # 최소 손절 여유폭 (-0.4% 미만 노이즈 손절 방지)
+TP1_PCT = 1.5               # 1차 익절(50%) 및 본절 스탑 이동 트리거 (+1.5% -> 30배 +45%)
+
 ENTRY_MIN_PCT = -0.5        # 지지선 아래 꼬리 허용치 (-0.5%)
 ENTRY_MAX_PCT = 0.5         # 지지선 위 최대 진입 허용치 (+0.5%)
-MIN_UPSIDE_PCT = 3.0        # 1차 목표가까지 최소 기대 수익률 (+3.0% -> 손익비 1:1.5 이상)
+MIN_UPSIDE_PCT = 3.0        # TP2(+0.5선)까지 최소 기대 수익률 (+3.0%)
 MAX_RSI = 62.0              # 추격 매수 방지용 최대 RSI 상한
 
 LEVELS = [0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0]
@@ -225,6 +229,7 @@ def analyze_task(task):
 
         opens = df["open"].values
         highs = df["high"].values
+        lows = df["low"].values
         closes = df["close"].values
         vols = df["volume"].values
         vol_ma = df["vol_ma20"].values
@@ -302,9 +307,18 @@ def analyze_task(task):
         if H_val <= 0 or width_ratio < 0.02 or width_ratio > 0.45:
             return None
 
+        # 5. 30배율 즉시 진입 가능한 구조적 손절폭 & 분할 익절 타점 검증
         x_now = n - 1
         curr_price = closes[x_now]
-        stop_price = curr_price * (1.0 - STOP_LOSS_PCT / 100.0)
+
+        # 최근 2봉 저점 바로 아래(-0.3%)를 구조적 손절가로 설정
+        recent_low = float(min(lows[-1], lows[-2]))
+        struct_sl = recent_low * 0.997
+        sl_dist_pct = (curr_price - struct_sl) / curr_price * 100.0
+
+        # 지금 시장가로 들어가도 저점 아래 손절이 -2.0% 이내에 들어가는지 확인
+        if not (MIN_SL_PCT <= sl_dist_pct <= MAX_SL_PCT):
+            return None
 
         v_line0_now = vy1 + v_slope * (x_now - x1)
         v_line0_prev = vy1 + v_slope * ((x_now - 1) - x1)
@@ -327,24 +341,29 @@ def analyze_task(task):
             if not (ENTRY_MIN_PCT <= dist_pct <= ENTRY_MAX_PCT):
                 continue
 
-            if lv_price <= curr_price * (1.0 - (STOP_LOSS_PCT - 0.3) / 100.0):
-                continue
-
+            # 위에서 내려온 눌림목 이력 확인
             recent_line = f_inv((vy1 + v_slope * (recent_idx - x1)) + lv * H_val)
             if not np.any(closes[recent_idx] > recent_line * 1.005):
                 continue
 
+            # 반등 확인 캔들 트리거 검증
             ok_candle, trigger_note = check_reversal_candle(df, lv_price, lv_price_prev)
             if not ok_candle:
                 continue
 
-            target_lv = lv + 0.5
-            target_price = f_inv(v_line0_now + target_lv * H_val)
-            upside_pct = (target_price - curr_price) / curr_price * 100.0
-            if upside_pct < MIN_UPSIDE_PCT:
+            # TP1(본절 트리거), TP2(+0.5선), TP3(+1.0선) 계산
+            tp1_price = curr_price * (1.0 + TP1_PCT / 100.0)
+            tp2_lv = lv + 0.5
+            tp3_lv = lv + 1.0
+            tp2_price = f_inv(v_line0_now + tp2_lv * H_val)
+            tp3_price = f_inv(v_line0_now + tp3_lv * H_val)
+
+            upside2_pct = (tp2_price - curr_price) / curr_price * 100.0
+            upside3_pct = (tp3_price - curr_price) / curr_price * 100.0
+            if upside2_pct < MIN_UPSIDE_PCT:
                 continue
 
-            rr_ratio = upside_pct / STOP_LOSS_PCT
+            rr_ratio = upside2_pct / sl_dist_pct
             score = rr_ratio - abs(dist_pct) + (0.5 if lv in KEY_LEVELS else 0.0)
             if curr_rsi <= 42.0:
                 score += 0.5
@@ -352,14 +371,18 @@ def analyze_task(task):
             if score > best_score:
                 best_score = score
                 best_match = (
-                    lv, lv_price, dist_pct, target_lv, target_price,
-                    upside_pct, rr_ratio, trigger_note
+                    lv, lv_price, dist_pct, tp1_price,
+                    tp2_lv, tp2_price, upside2_pct,
+                    tp3_lv, tp3_price, upside3_pct,
+                    rr_ratio, trigger_note
                 )
 
         if best_match is not None:
             (
-                lv, lv_price, dist_pct, target_lv, target_price,
-                upside_pct, rr_ratio, trigger_note
+                lv, lv_price, dist_pct, tp1_price,
+                tp2_lv, tp2_price, upside2_pct,
+                tp3_lv, tp3_price, upside3_pct,
+                rr_ratio, trigger_note
             ) = best_match
 
             return {
@@ -370,14 +393,23 @@ def analyze_task(task):
                 "is_top30": coin["is_top30"],
                 "vol_eok": coin["vol_eok"],
                 "curr_price": curr_price,
-                "stop_price": stop_price,
+                "stop_price": struct_sl,
+                "sl_dist_pct": round(sl_dist_pct, 2),
+                "sl_roe": int(round(sl_dist_pct * LEVERAGE)),
                 "best_lv": lv,
                 "is_key_lv": lv in KEY_LEVELS,
                 "best_price": lv_price,
                 "best_dist": round(dist_pct, 2),
-                "target_lv": target_lv,
-                "target_price": target_price,
-                "upside_pct": round(upside_pct, 1),
+                "tp1_price": tp1_price,
+                "tp1_roe": int(round(TP1_PCT * LEVERAGE)),
+                "tp2_lv": tp2_lv,
+                "tp2_price": tp2_price,
+                "upside2_pct": round(upside2_pct, 1),
+                "tp2_roe": int(round(upside2_pct * LEVERAGE)),
+                "tp3_lv": tp3_lv,
+                "tp3_price": tp3_price,
+                "upside3_pct": round(upside3_pct, 1),
+                "tp3_roe": int(round(upside3_pct * LEVERAGE)),
                 "rr_ratio": round(rr_ratio, 1),
                 "rsi": round(curr_rsi, 1),
                 "trigger": trigger_note,
@@ -417,7 +449,6 @@ def make_chart_image(res):
     vols = df["volume"].values
     vol_ma = df["vol_ma20"].values
 
-    # 상단(가격/채널) + 하단(거래량) 2단 차트 구성
     fig, (ax, ax_vol) = plt.subplots(
         2, 1,
         figsize=(11, 6.8),
@@ -431,7 +462,6 @@ def make_chart_image(res):
     body_high = np.maximum(opens, closes)
     body_high = np.where(body_high <= body_low, body_low * 1.0005, body_high)
 
-    # 1. 상단 캔들차트 & 고점·채널 작도
     ax.vlines(x_arr, lows, highs, color=candle_colors, linewidth=0.8, zorder=2)
     ax.vlines(x_arr, body_low, body_high, color=candle_colors, linewidth=2.6, zorder=3)
 
@@ -447,15 +477,18 @@ def make_chart_image(res):
     )
 
     plot_levels = list(LEVELS)
-    if res["target_lv"] not in plot_levels:
-        plot_levels.append(res["target_lv"])
+    for extra_lv in (res["tp2_lv"], res["tp3_lv"]):
+        if extra_lv not in plot_levels:
+            plot_levels.append(extra_lv)
 
     for lv in plot_levels:
         line_y = f_inv((vy1 + v_slope * (x_arr - x1)) + lv * H_val)
         if lv == res["best_lv"]:
             style, color, lw, lbl = "-", "#00c853", 2.0, f"Support Lv {lv}"
-        elif lv == res["target_lv"]:
-            style, color, lw, lbl = "--", "#aa00ff", 1.6, f"Target Lv {lv}"
+        elif lv == res["tp2_lv"]:
+            style, color, lw, lbl = "--", "#aa00ff", 1.6, f"TP2 Lv {lv}"
+        elif lv == res["tp3_lv"]:
+            style, color, lw, lbl = "--", "#ff4081", 1.4, f"TP3 Lv {lv}"
         elif lv == 0:
             style, color, lw, lbl = "-", "#d50000", 1.1, "Lv 0.0"
         elif lv % 1 != 0:
@@ -473,31 +506,40 @@ def make_chart_image(res):
             label=lbl
         )
 
-    sl_start = max(x1, len(df) - 35)
+    # 구조적 손절선(빨강 점선) & TP1 본절 트리거선(하늘색 점선) 우측 표시
+    guide_start = max(x1, len(df) - 35)
     ax.hlines(
         res["stop_price"],
-        sl_start,
+        guide_start,
         len(df) - 1,
         colors="#ff1744",
         linestyles=":",
         linewidth=1.6,
-        label=f"SL -{STOP_LOSS_PCT}%"
+        label=f"SL -{res['sl_dist_pct']}%"
+    )
+    ax.hlines(
+        res["tp1_price"],
+        guide_start,
+        len(df) - 1,
+        colors="#00bfa5",
+        linestyles=":",
+        linewidth=1.5,
+        label=f"TP1 +{TP1_PCT}% (BE)"
     )
 
     tag = f"TOP {res['rank']}" if res["is_top30"] else f"Rank {res['rank']}"
     mtf_txt = " [MTF]" if res["mtf_count"] >= 2 else ""
     ax.set_title(
         f"[{tag}]{mtf_txt} {res['symbol']} ({res['tf']}) | "
-        f"Sup Lv {res['best_lv']} ({res['best_dist']}%) -> Tgt +{res['upside_pct']}% (R:R 1:{res['rr_ratio']})"
+        f"SL -{res['sl_dist_pct']}% | TP1 +{TP1_PCT}% -> TP2 +{res['upside2_pct']}% (R:R 1:{res['rr_ratio']})"
     )
     y_min = min(lows.min(), res["stop_price"]) * 0.96
-    y_max = highs.max() * 1.04
+    y_max = max(highs.max(), res["tp2_price"]) * 1.03
     ax.set_ylim(y_min, y_max)
     ax.grid(True, which="both", alpha=0.25)
     ax.legend(loc="upper left", ncol=4, fontsize=8)
     ax.tick_params(labelbottom=False)
 
-    # 2. 하단 거래량 막대 + 20봉 거래량 이동평균선
     ax_vol.bar(x_arr, vols, color=candle_colors, width=0.68, alpha=0.75, zorder=2)
     ax_vol.plot(x_arr, vol_ma, color="#ff9100", linewidth=1.1, zorder=3, label="Vol MA20")
     ax_vol.yaxis.set_major_formatter(FuncFormatter(format_vol_axis))
@@ -525,7 +567,7 @@ def format_summary_lines(items):
         badge_str = f" [{'·'.join(badges)}]" if badges else ""
         lines.append(
             f"• <a href='{tv_url}'><b>{r['symbol']}</b></a> [{r['tf']}]{badge_str} "
-            f"<b>{r['best_lv']}선</b>({r['best_dist']}%) → +{r['upside_pct']}% (R:R 1:{r['rr_ratio']}) "
+            f"SL -{r['sl_dist_pct']}% / TP2 +{r['upside2_pct']}% (R:R 1:{r['rr_ratio']}) "
             f"| #{r['rank']}({r['vol_eok']}억)"
         )
     return "\n".join(lines)
@@ -542,7 +584,7 @@ def main():
     btc_ok, btc_msg = check_btc_regime()
     if not btc_ok:
         if EVENT_NAME == "workflow_dispatch":
-            send_telegram_text(f"⚠️ <b>30배율 지지 반등 스캔 보류</b>\n{btc_msg}")
+            send_telegram_text(f"⚠️ <b>{LEVERAGE}배율 지지 반등 스캔 보류</b>\n{btc_msg}")
         return
 
     all_coins = get_top_matched_symbols(MAX_COINS)
@@ -559,9 +601,9 @@ def main():
     if not results:
         if EVENT_NAME == "workflow_dispatch":
             send_telegram_text(
-                f"✅ <b>30배율 정밀 스캔 완료 ({elapsed}초 소요)</b>\n"
+                f"✅ <b>{LEVERAGE}배율 실전 타점 스캔 완료 ({elapsed}초 소요)</b>\n"
                 f"• 시장 상태: {btc_msg}\n"
-                f"• 결과: 지지선 ±0.5% 초근접 + 반등캔들 + 손익비 1:1.5 이상 조건을 모두 만족한 종목이 0개입니다."
+                f"• 결과: 저점 손절 -2.0% 이내 + 반등캔들 + 손익비 조건을 모두 통과한 종목이 0개입니다."
             )
         return
 
@@ -577,7 +619,7 @@ def main():
     other_res = sorted([r for r in results if not r["is_top30"]], key=lambda x: x["score"], reverse=True)
 
     msg_parts = [
-        f"🎯 <b>30배율(-2% 손절) 지지 반등 정밀 스캔 ({elapsed}초)</b>",
+        f"🎯 <b>{LEVERAGE}배율 실전 주문표 스캔 ({elapsed}초)</b>",
         f"• 시장 필터: {btc_msg}"
     ]
     if top30_res:
@@ -596,11 +638,12 @@ def main():
         mtf_tag = " | 🔥 <b>멀티타임프레임 겹침</b>" if r["mtf_count"] >= 2 else ""
         caption = (
             f"{badge} | <b>{r['symbol']}</b> ({r['tf']}봉){mtf_tag}\n"
-            f"• 진입 시그널: <b>{r['best_lv']}선 지지</b> (이격 {r['best_dist']}% / {r['trigger']} / RSI {r['rsi']})\n"
-            f"• 현재가: <b>{r['curr_price']:.6g}</b> | 지지선: {r['best_price']:.6g}\n"
-            f"• 기준 손절(-{STOP_LOSS_PCT}%): <b>{r['stop_price']:.6g}</b>\n"
-            f"• 1차 목표({r['target_lv']}선): <b>{r['target_price']:.6g}</b> (<b>+{r['upside_pct']}%</b> / 손익비 <b>1:{r['rr_ratio']}</b>)\n"
-            f"• 업비트 거래대금: {r['vol_eok']}억\n"
+            f"• 시그널: <b>{r['best_lv']}선 지지</b> (이격 {r['best_dist']}% / {r['trigger']} / RSI {r['rsi']})\n"
+            f"• <b>진입가: {r['curr_price']:.6g}</b> (지지선 {r['best_price']:.6g})\n"
+            f"• <b>손절(SL): {r['stop_price']:.6g}</b> (-{r['sl_dist_pct']}% / {LEVERAGE}배 <b>-{r['sl_roe']}%</b>)\n"
+            f"• <b>TP1(50%익절+본절): {r['tp1_price']:.6g}</b> (+{TP1_PCT}% / {LEVERAGE}배 <b>+{r['tp1_roe']}%</b>)\n"
+            f"• <b>TP2(30%익절·{r['tp2_lv']}선): {r['tp2_price']:.6g}</b> (+{r['upside2_pct']}% / {LEVERAGE}배 <b>+{r['tp2_roe']}%</b>)\n"
+            f"• <b>TP3(20%익절·{r['tp3_lv']}선): {r['tp3_price']:.6g}</b> (+{r['upside3_pct']}% / {LEVERAGE}배 <b>+{r['tp3_roe']}%</b>)\n"
             f"👉 <a href='{tv_url}'>트레이딩뷰 차트 열기</a>"
         )
         send_telegram_photo(img_buf, caption)
