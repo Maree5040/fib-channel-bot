@@ -12,38 +12,40 @@ import matplotlib.pyplot as plt
 from concurrent.futures import ThreadPoolExecutor
 
 # ==========================================
-# [코인 5년 백테스트 v11.6 설정] v11.5 진입 필터 + v11 청산(BE 1.5R) 결합
+# [코인 5년 백테스트 v12 설정] 4H/1D 추세 돌파 최종 조합 (리스크 1.3% + BTC 1D EMA50/200 정배열)
 # ==========================================
 START_KST_STR = "2021-12-11 08:00:00"
 MAX_COINS = 80                  # 4H/1D 기준 5년 전 구간 80종목 전체 검증
 LEVERAGE = 5                    # 추세 추종 전용 5배율
 ROUND_TRIP_FEE_PCT = 0.08       # 왕복 수수료 (0.08% -> 5배 ROE -0.4%)
 
-# [자금 관리] 건당 손절 시 시드의 2.0% 손실 고정 (5배율 기준 증거금 상한 30%)
-RISK_PER_TRADE_PCT = 2.0        # 1회 최대 손실 허용치 (시드 대비 2.0%)
-MAX_MARGIN_ALLOC_PCT = 30.0     # 1회 최대 증거금 투입 상한 (시드 대비 30.0%)
+# [자금 관리 — v12 MDD 제어형] 건당 손절 시 시드의 1.3% 손실 고정 (증거금 상한 25%)
+RISK_PER_TRADE_PCT = 1.3        # 1회 최대 손실 허용치 (시드 대비 1.3%)
+MAX_MARGIN_ALLOC_PCT = 25.0     # 1회 최대 증거금 투입 상한 (시드 대비 25.0%)
 
-# [포트폴리오 & 서킷 브레이커 — v11.5 일일 1종목 제한 유지]
-MAX_OPEN_POSITIONS = 3          # 최대 동시 보유 3종목
-MAX_ENTRIES_PER_DAY = 1         # 하루(KST) 최대 신규 진입 1종목 (가짜 돌파 동시 손절 방어)
+# [포트폴리오 & 서킷 브레이커 — v11 다중 추세 포착 복원]
+MAX_OPEN_POSITIONS = 3          # 최대 동시 보유 3종목 (총 증거금 75% 이내)
+MIN_ENTRY_GAP_HOURS = 4         # 신규 진입 후 최소 4시간 추가 진입 간격
 COOLDOWN_HOURS = 24             # 동일 종목 청산 후 24시간 재진입 금지
 STREAK_LIMIT = 3                # 72시간 내 3연속 손절 시
 PAUSE_HOURS_ON_STREAK = 48      # 48시간 매매 중단
 
-# [추세 돌파(Breakout) & ATR 트레일링 파라미터]
+# [추세 돌파(Breakout) & 윗꼬리 필터]
 DONCHIAN_PERIOD = 30            # 4H 기준 30봉(5일) 박스권 상단 돌파 기준
 VOL_BREAKOUT_MULT = 1.3         # 돌파 캔들 거래량 >= 20봉 평균 거래량의 1.3배
 MIN_ADX = 20.0                  # 추세 강도 ADX(14) 20 이상 및 상승 중일 때만 진입
 MAX_EXT_ATR = 3.2               # 개별 코인 4H EMA20 대비 3.2 ATR 초과 급등 과열 추격 방지
+MAX_BREAKOUT_WICK_RATIO = 0.35  # [v12 신규] 돌파 캔들 전체 길이 대비 윗꼬리 35% 초과 시 제외
+MIN_BREAKOUT_CLOSE_POS = 0.60   # [v12 신규] 돌파 캔들 종가가 고저 범위 상위 40%(0.60 이상) 마감 필수
 
-# [BTC 1D 과열 이격 필터 — v11.5 검증 필터 유지]
+# [BTC 1D 장기 정배열 & 과열 이격 필터]
 BTC_1D_MAX_EXT_PCT = 28.0       # BTC 일봉 종가가 1D EMA50 대비 +28% 초과 과열 시 신규 진입 중단
 BTC_1D_MAX_RSI = 78.0           # BTC 일봉 RSI(14) 78 초과 극과열 구간 신규 진입 중단
 
 ATR_INIT_SL_MULT = 2.2          # 초기 손절폭 = 진입가 - 2.2 x ATR(14)
 MIN_SL_PCT = 2.5                # 최소 손절폭 (2.5% -> 5배 ROE -12.9%)
 MAX_SL_PCT = 9.0                # 최대 손절폭 (9.0% -> 5배 ROE -45.4%)
-BE_TRIGGER_R = 1.5              # [v11.6 복원] 수익 +1.5R 도달 시 본절 스탑 활성화 (대형 추세 보존)
+BE_TRIGGER_R = 1.5              # 수익 +1.5R 도달 시 본절 스탑 활성화
 ATR_TRAIL_MULT = 2.8            # 샹들리에 트레일링 스탑 = 최고가 - 2.8 x ATR(14)
 
 FILTER_4H_MS = 14400_000
@@ -86,7 +88,7 @@ def send_telegram_text(text):
 
 def send_telegram_photo(img_buf, caption):
     url = f"https://api.telegram.org/bot{TOKEN}/sendPhoto"
-    files = {"photo": ("backtest_5y_v11_6_trend.png", img_buf, "image/png")}
+    files = {"photo": ("backtest_5y_v12_trend.png", img_buf, "image/png")}
     data = {"chat_id": CHAT_ID, "caption": caption, "parse_mode": "HTML"}
     resp = session.post(url, files=files, data=data, timeout=15)
     resp.raise_for_status()
@@ -143,6 +145,7 @@ def fetch_klines_range(symbol, interval, start_ms, end_ms, is_4h=False):
     df["vol_ma20"] = df["volume"].rolling(20).mean()
     df["ema20"] = df["close"].ewm(span=20, adjust=False).mean()
     df["ema50"] = df["close"].ewm(span=50, adjust=False).mean()
+    df["ema200"] = df["close"].ewm(span=200, adjust=False).mean()
 
     # RSI(14) 계산
     delta = df["close"].diff()
@@ -176,6 +179,8 @@ def fetch_klines_range(symbol, interval, start_ms, end_ms, is_4h=False):
         df["donchian_hi"] = df["high"].shift(1).rolling(DONCHIAN_PERIOD).max()
         c_arr = df["close"].values
         o_arr = df["open"].values
+        h_arr = df["high"].values
+        l_arr = df["low"].values
         d_hi = df["donchian_hi"].values
         v_arr = df["volume"].values
         v_ma = df["vol_ma20"].values
@@ -185,6 +190,13 @@ def fetch_klines_range(symbol, interval, start_ms, end_ms, is_4h=False):
         adx = df["adx14"].values
         adx_prev = df["adx14"].shift(1).values
 
+        # [v12 신규] 돌파 캔들 윗꼬리 비율 및 종가 위치 계산
+        c_range = h_arr - l_arr
+        body_top = np.maximum(o_arr, c_arr)
+        up_wick_pct = np.where(c_range > 0, (h_arr - body_top) / c_range, 1.0)
+        close_pos = np.where(c_range > 0, (c_arr - l_arr) / c_range, 0.0)
+        candle_quality_ok = (up_wick_pct <= MAX_BREAKOUT_WICK_RATIO) & (close_pos >= MIN_BREAKOUT_CLOSE_POS)
+
         sl_dist_pct = (ATR_INIT_SL_MULT * atr) / np.where(c_arr > 0, c_arr, 1.0) * 100.0
         ext_atr = (c_arr - e20) / np.where(atr > 0, atr, 1.0)
 
@@ -193,6 +205,7 @@ def fetch_klines_range(symbol, interval, start_ms, end_ms, is_4h=False):
             & (~np.isnan(v_ma))
             & (c_arr > d_hi)
             & (c_arr > o_arr)
+            & candle_quality_ok
             & (v_arr >= v_ma * VOL_BREAKOUT_MULT)
             & (c_arr > e20)
             & (e20 > e50)
@@ -259,7 +272,8 @@ def fetch_symbol_bundle(args):
     if df_4h is None:
         return sym, None
 
-    df_1d = fetch_klines_range(sym, "1d", start_ms - 80 * FILTER_1D_MS, end_ms, is_4h=False)
+    # BTC EMA200 계산 워밍업을 위해 230일 전부터 일봉 조회
+    df_1d = fetch_klines_range(sym, "1d", start_ms - 230 * FILTER_1D_MS, end_ms, is_4h=False)
     if df_1d is None:
         return sym, None
 
@@ -298,11 +312,14 @@ def precompute_btc_macro_mask(btc_bundle, eval_times):
 
     c1d = df1d["close"].values[s1d]
     e50_1d = df1d["ema50"].values[s1d]
+    e200_1d = df1d["ema200"].values[s1d]
     rsi1d = df1d["rsi14"].values[s1d]
 
-    valid = (idx4 >= 50) & (idx1d >= 50)
+    valid = (idx4 >= 50) & (idx1d >= 200)
+    # [v12 핵심] BTC 일봉 골든크로스(EMA50 > EMA200) 정배열 + 과열 이격 제한 동시 충족
+    golden_cross_1d = (c1d > e50_1d) & (e50_1d > e200_1d)
     not_overheated = (c1d <= e50_1d * (1.0 + BTC_1D_MAX_EXT_PCT / 100.0)) & (rsi1d <= BTC_1D_MAX_RSI)
-    return valid & (c1d > e50_1d) & not_overheated & (c4 > e50_4) & (chg_4h > -3.5)
+    return valid & golden_cross_1d & not_overheated & (c4 > e50_4) & (chg_4h > -3.5)
 
 
 def step_trend_position(pos, bar_low, bar_high, curr_atr, exit_time_str, exit_ym, exit_y):
@@ -374,7 +391,7 @@ def make_5y_report_chart(closed_trades, yearly_rows, monthly_rows, start_str, en
         ax1.text(x_pos + 0.4, y_top_label, y_lbl, fontsize=8, color="#555555")
 
     ax1.set_title(
-        f"5-Year Trend Breakout v11.6 (1/Day + BTC Filter + BE 1.5R) ({start_str} ~ {end_str}) | Trades: {len(closed_trades)}"
+        f"5-Year Trend Breakout v12 (Risk 1.3% + BTC 1D EMA50/200 + Wick Filter) ({start_str} ~ {end_str}) | Trades: {len(closed_trades)}"
     )
     ax1.set_xlabel("Trade Number")
     ax1.set_ylabel("Cumulative Return (%)")
@@ -474,10 +491,10 @@ def main():
     equity = 100.0
     open_positions = {}
     cooldown_until = {}
-    daily_entries = {}
     closed_trades = []
     recent_sl_times = []
     pause_until_ms = 0
+    last_entry_ms = 0
 
     for step_i, eval_ms in enumerate(eval_times):
         has_open = bool(open_positions)
@@ -487,7 +504,6 @@ def main():
 
         dt_kst = datetime.fromtimestamp(eval_ms / 1000.0, tz=KST)
         time_str = dt_kst.strftime("%y/%m/%d %H:%M")
-        ymd_str = dt_kst.strftime("%Y-%m-%d")
         ym_str = dt_kst.strftime("%Y-%m")
         y_str = dt_kst.strftime("%Y")
 
@@ -527,14 +543,14 @@ def main():
             for sym in finished_syms:
                 del open_positions[sym]
 
-        # 2. 신규 추세 돌파 진입 검토 (일일 1종목 상한 + BTC 과열 이격 필터 유지)
+        # 2. 신규 추세 돌파 진입 검토 (v11 다중 포착 복원 + BTC 1D EMA50/200 정배열)
         if not step_cands or not btc_macro_mask[step_i]:
             continue
         if eval_ms < pause_until_ms:
             continue
         if len(open_positions) >= MAX_OPEN_POSITIONS:
             continue
-        if daily_entries.get(ymd_str, 0) >= MAX_ENTRIES_PER_DAY:
+        if eval_ms - last_entry_ms < MIN_ENTRY_GAP_HOURS * 3600_000:
             continue
 
         scored_sigs = []
@@ -593,7 +609,7 @@ def main():
                 "cum_return_pct": 0.0,
                 "outcome": "보유중",
             }
-            daily_entries[ymd_str] = daily_entries.get(ymd_str, 0) + 1
+            last_entry_ms = eval_ms
 
     last_ms = eval_times[-1]
     last_dt_kst = datetime.fromtimestamp(last_ms / 1000.0, tz=KST)
@@ -623,7 +639,7 @@ def main():
 
     if not closed_trades:
         send_telegram_text(
-            f"📊 <b>5년 백테스트 v11.6 (조합 검증형) 결과 ({elapsed}초)</b>\n"
+            f"📊 <b>5년 백테스트 v12 (최종 조합) 결과 ({elapsed}초)</b>\n"
             f"• 조회 코인: {analyzed_coins}개 | 진입 거래 0건"
         )
         return
@@ -698,9 +714,9 @@ def main():
     top_winners = sorted(closed_trades, key=lambda x: x["seed_pnl_pct"], reverse=True)[:5]
 
     lines = [
-        f"📊 <b>코인 5배율 v11.6 (일일1종목+과열필터+BE 1.5R) 5년 백테스트 ({elapsed}초)</b>",
+        f"📊 <b>코인 5배율 v12 (최종 추세 돌파 조합) 5년 백테스트 ({elapsed}초)</b>",
         f"• 검증 기간: <code>2021-12-11 08:00</code> ~ <code>{end_kst_str}</code> (KST)",
-        f"• 조합 규칙: 상위 {analyzed_coins}개 · 일일 1종목 제한 · BTC 1D 과열 필터 · BE 1.5R 복원",
+        f"• 최종 규칙: 상위 {analyzed_coins}개 · 리스크 {RISK_PER_TRADE_PCT}% · BTC 1D EMA50/200 정배열 · 윗꼬리 35% 제한",
         "",
         f"🏆 <b>[5년 종합 성과 요약]</b>",
         f"• 총 거래 횟수: <b>{len(closed_trades)}회</b> (추세익절 {len(trend_wins)}회 / 본절방어 {len(be_saves)}회 / 손절 {len(full_sls)}회)",
@@ -754,7 +770,7 @@ def main():
     )
     send_telegram_photo(
         chart_buf,
-        f"📈 <b>코인 5년 v11.6 추세 돌파 수익률 곡선</b> (복리 <b>{final_comp_pct:+.2f}%</b> / MDD <b>{mdd:.2f}%</b>)"
+        f"📈 <b>코인 5년 v12 최종 추세 돌파 수익률 곡선</b> (복리 <b>{final_comp_pct:+.2f}%</b> / MDD <b>{mdd:.2f}%</b>)"
     )
 
 
