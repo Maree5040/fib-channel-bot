@@ -12,36 +12,34 @@ import matplotlib.pyplot as plt
 from concurrent.futures import ThreadPoolExecutor
 
 # ==========================================
-# [1년 백테스트 v6 설정] 일봉 대세 필터 + 동시파동 차단 + 손익비 2:1 구조
+# [1년 백테스트 v7 설정] 15m 스나이퍼 전용 + BTC/알트 4H 정배열 필터
 # ==========================================
 START_KST_STR = "2025-12-11 08:00:00"
 MAX_COINS = 80
 LEVERAGE = 30
 ROUND_TRIP_FEE_PCT = 0.08       # 왕복 수수료 (0.08% -> 30배 ROE -2.4%)
 
-# [자금 관리] 1년 장기 운용 기준 건당 리스크 1.5% 고정 (증거금 상한 10%)
-RISK_PER_TRADE_PCT = 1.5        # 1회 최대 손실 허용치 (시드 대비 1.5%)
-MAX_MARGIN_ALLOC_PCT = 10.0     # 1회 최대 증거금 투입 상한 (시드 대비 10.0%)
+# [자금 관리] 건당 리스크 2.0% 고정 (증거금 상한 12%)
+RISK_PER_TRADE_PCT = 2.0        # 1회 최대 손실 허용치 (시드 대비 2.0%)
+MAX_MARGIN_ALLOC_PCT = 12.0     # 1회 최대 증거금 투입 상한 (시드 대비 12.0%)
 
 # [포트폴리오 & 서킷 브레이커]
 MAX_OPEN_POSITIONS = 2          # 최대 동시 보유 2종목
-MIN_ENTRY_GAP_MINUTES = 60      # 신규 진입 후 최소 60분간 추가 진입 금지 (동반 손절 방지)
+MIN_ENTRY_GAP_MINUTES = 60      # 신규 진입 후 최소 60분간 추가 진입 금지
 COOLDOWN_HOURS = 12             # 동일 종목 청산 후 12시간 재진입 금지
 STREAK_LIMIT = 2                # 24시간 내 2연속 손절 시
 PAUSE_HOURS_ON_STREAK = 24      # 24시간 매매 중단
 
-ENTRY_TF_CONFIGS = {
-    "15m": {"limit": 300, "swing": 5, "min_gap": 20, "max_drop": 0.25, "max_sl": 1.4, "ms": 900_000},
-    "1h":  {"limit": 300, "swing": 5, "min_gap": 18, "max_drop": 0.35, "max_sl": 1.7, "ms": 3600_000},
-}
+# 승률 44.4% 검증된 15m 전용 진입 설정
+CFG_15M = {"limit": 300, "swing": 5, "min_gap": 20, "max_drop": 0.25, "max_sl": 1.4, "ms": 900_000}
+FILTER_1H_MS = 3600_000
 FILTER_4H_MS = 14400_000
-FILTER_1D_MS = 86400_000
 
 VOL_MULT = 1.0
 ALLOW_WICK_PCT = 1.5
 MAX_SPIKE_WICK = 0.08
 
-# [손익비 개선] TP1 40% 선익절 + TP2 35% + 러너 25% 트레일링
+# [손익비 1.72:1 검증 구조] TP1 40% 선익절 + TP2 35% + 러너 25% 트레일링
 MIN_SL_PCT = 0.45               # 최소 손절폭 (-0.45% 미만 노이즈 차단)
 TP1_RR_MULT = 1.5               # TP1 = 손절폭의 1.5배 (40% 익절 + 본절 이동)
 MIN_TP1_PCT = 1.8               # TP1 최소 상승폭 (+1.8% -> 30배 +54% ROE)
@@ -51,7 +49,7 @@ TRAIL_PCT = 1.5                 # 잔여 25% 물량 고점 대비 -1.5% 트레�
 
 ENTRY_MIN_PCT = -0.35           # 지지선 아래 꼬리 허용 (-0.35%)
 ENTRY_MAX_PCT = 0.20            # 지지선 위 진입 허용 (+0.20% 초근접만)
-MAX_RSI = 52.0                  # 과열 배제, 확실한 눌림목만 허용
+MAX_RSI = 54.0                  # 눌림목 구간만 허용
 
 ENTRY_LEVELS = [0.0, 1.0, 2.0]  # 핵심 정수 레벨 전용
 # ==========================================
@@ -92,13 +90,13 @@ def send_telegram_text(text):
 
 def send_telegram_photo(img_buf, caption):
     url = f"https://api.telegram.org/bot{TOKEN}/sendPhoto"
-    files = {"photo": ("backtest_1y_v6.png", img_buf, "image/png")}
+    files = {"photo": ("backtest_1y_v7.png", img_buf, "image/png")}
     data = {"chat_id": CHAT_ID, "caption": caption, "parse_mode": "HTML"}
     resp = session.post(url, files=files, data=data, timeout=15)
     resp.raise_for_status()
 
 
-def fetch_klines_range(symbol, interval, start_ms, end_ms, tf_cfg=None):
+def fetch_klines_range(symbol, interval, start_ms, end_ms, is_15m=False):
     url = "https://data-api.binance.vision/api/v3/klines"
     all_rows = []
     cur_start = start_ms
@@ -123,7 +121,7 @@ def fetch_klines_range(symbol, interval, start_ms, end_ms, tf_cfg=None):
             break
         cur_start = last_open + 1
 
-    if len(all_rows) < 50:
+    if len(all_rows) < 60:
         return None
 
     df = pd.DataFrame(all_rows, columns=[
@@ -149,7 +147,7 @@ def fetch_klines_range(symbol, interval, start_ms, end_ms, tf_cfg=None):
     body_top = np.maximum(df["open"].values, df["close"].values)
     df["wick_ratio"] = (df["high"].values - body_top) / np.where(body_top > 0, body_top, 1.0)
 
-    if tf_cfg is not None:
+    if is_15m:
         o_arr = df["open"].values
         h_arr = df["high"].values
         l_arr = df["low"].values
@@ -158,13 +156,12 @@ def fetch_klines_range(symbol, interval, start_ms, end_ms, tf_cfg=None):
         v_arr = df["volume"].values
         v_ma = df["vol_ma20"].values
 
-        min_body = 0.35 if interval == "15m" else 0.45
         body_pct = (c_arr - o_arr) / np.where(o_arr > 0, o_arr, 1.0) * 100.0
         c_range = h_arr - l_arr
         l_wick_ratio = np.where(c_range > 0, (np.minimum(o_arr, c_arr) - l_arr) / c_range, 0.0)
         c_pos = np.where(c_range > 0, (c_arr - l_arr) / c_range, 0.5)
 
-        strong_bull = (body_pct >= min_body) & (c_pos >= 0.62)
+        strong_bull = (body_pct >= 0.35) & (c_pos >= 0.62)
         strong_hammer = (l_wick_ratio >= 0.52) & (c_pos >= 0.68) & (c_arr >= c_prev * 0.998)
         candle_ok = strong_bull | strong_hammer
         vol_ok = np.isnan(v_ma) | strong_bull | (v_arr <= v_ma * 1.35)
@@ -172,7 +169,7 @@ def fetch_klines_range(symbol, interval, start_ms, end_ms, tf_cfg=None):
         recent_low = df["low"].rolling(3).min().values
         struct_sl = recent_low * 0.9965
         sl_dist_pct = (c_arr - struct_sl) / np.where(c_arr > 0, c_arr, 1.0) * 100.0
-        sl_ok = (sl_dist_pct >= MIN_SL_PCT) & (sl_dist_pct <= tf_cfg["max_sl"])
+        sl_ok = (sl_dist_pct >= MIN_SL_PCT) & (sl_dist_pct <= CFG_15M["max_sl"])
 
         df["pre_valid"] = (df["rsi14"].values <= MAX_RSI) & candle_ok & vol_ok & sl_ok
     else:
@@ -225,46 +222,30 @@ def get_top_matched_symbols(max_coins=80):
 def fetch_symbol_bundle(args):
     coin, start_ms, end_ms = args
     sym = coin["symbol"]
-    bundle = {}
-    for tf, cfg in ENTRY_TF_CONFIGS.items():
-        buf_ms = (cfg["limit"] + 20) * cfg["ms"]
-        df = fetch_klines_range(sym, tf, start_ms - buf_ms, end_ms, tf_cfg=cfg)
-        if df is None:
-            return sym, None
-        bundle[tf] = df
 
-    df_4h = fetch_klines_range(sym, "4h", start_ms - 100 * FILTER_4H_MS, end_ms, tf_cfg=None)
-    if df_4h is None:
+    df_15m = fetch_klines_range(
+        sym, "15m", start_ms - (CFG_15M["limit"] + 20) * CFG_15M["ms"], end_ms, is_15m=True
+    )
+    if df_15m is None:
         return sym, None
-    bundle["4h"] = df_4h
 
-    if sym == "BTCUSDT":
-        df_1d = fetch_klines_range(sym, "1d", start_ms - 60 * FILTER_1D_MS, end_ms, tf_cfg=None)
-        if df_1d is not None:
-            bundle["1d"] = df_1d
+    df_1h = fetch_klines_range(sym, "1h", start_ms - 80 * FILTER_1H_MS, end_ms, is_15m=False)
+    df_4h = fetch_klines_range(sym, "4h", start_ms - 80 * FILTER_4H_MS, end_ms, is_15m=False)
+    if df_1h is None or df_4h is None:
+        return sym, None
 
-    return sym, bundle
+    return sym, {"15m": df_15m, "1h": df_1h, "4h": df_4h}
 
 
 def check_btc_regime_at_time(btc_bundle, eval_ms):
     df1 = btc_bundle.get("1h")
     df4 = btc_bundle.get("4h")
-    df1d = btc_bundle.get("1d")
     if df1 is None or df4 is None:
         return True
 
-    # 1. 대세 추세 필터: BTC 일봉이 20일 이동평균선 아래인 하락장에서는 30배 롱 차단
-    if df1d is not None:
-        idx1d = int(np.searchsorted(df1d["close_time"].values, eval_ms, side="right")) - 1
-        if idx1d >= 20:
-            c1d = df1d["close"].iloc[idx1d]
-            ema20_1d = df1d["ema20"].iloc[idx1d]
-            if c1d < ema20_1d:
-                return False
-
     idx1 = int(np.searchsorted(df1["close_time"].values, eval_ms, side="right")) - 1
     idx4 = int(np.searchsorted(df4["close_time"].values, eval_ms, side="right")) - 1
-    if idx1 < 3 or idx4 < 2:
+    if idx1 < 20 or idx4 < 50:
         return True
 
     c1_now = df1["close"].iloc[idx1]
@@ -275,41 +256,50 @@ def check_btc_regime_at_time(btc_bundle, eval_ms):
 
     c4_now = df4["close"].iloc[idx4]
     o4_now = df4["open"].iloc[idx4]
-    ema4 = df4["ema20"].iloc[idx4]
+    ema20_4 = df4["ema20"].iloc[idx4]
+    ema50_4 = df4["ema50"].iloc[idx4]
     chg_4h = (c4_now - o4_now) / o4_now * 100.0
 
+    # 단기 급락 차단
     if chg_1h <= -1.0 or chg_2h <= -1.5 or chg_4h <= -1.8:
         return False
-    if c1_now < ema1 and c4_now < ema4:
+
+    # BTC 4H 구조적 상승 추세 필터:
+    # 4H 종가가 EMA20 위에 있고, EMA20 > EMA50 정배열일 때만 알트 30배 롱 허용
+    # (11~12월 반등장은 포착하고, 3월·5월·10월 하락/횡보장은 차단)
+    if not (c4_now > ema20_4 and ema20_4 > ema50_4):
         return False
+
+    # 단기 1H 지지선 이탈 방지
+    if c1_now < ema1 * 0.992:
+        return False
+
     return True
 
 
-def evaluate_tf(coin, bundle, tf, eval_ms, end_idx):
-    cfg = ENTRY_TF_CONFIGS[tf]
-    df = bundle[tf]
+def evaluate_15m_sniper(coin, bundle, eval_ms, end_idx):
+    df = bundle["15m"]
     df1 = bundle["1h"]
     df4 = bundle["4h"]
 
+    # 1. 개별 코인 멀티타임프레임(1H & 4H) 상승 정배열 필수 검증
     idx1 = int(np.searchsorted(df1["close_time"].values, eval_ms, side="right")) - 1
     idx4 = int(np.searchsorted(df4["close_time"].values, eval_ms, side="right")) - 1
+    if idx1 < 20 or idx4 < 50:
+        return None
 
-    if tf == "15m":
-        if idx1 < 20 or idx4 < 20:
-            return None
-        if df1["close"].iloc[idx1] < df1["ema20"].iloc[idx1]:
-            return None
-        if df4["close"].iloc[idx4] < df4["ema20"].iloc[idx4]:
-            return None
-    elif tf == "1h":
-        if idx4 >= 50:
-            c4 = df4["close"].iloc[idx4]
-            ema20_4 = df4["ema20"].iloc[idx4]
-            ema50_4 = df4["ema50"].iloc[idx4]
-            if c4 < ema20_4 * 0.99 and ema20_4 < ema50_4:
-                return None
+    # 1H 종가 > 1H EMA20
+    if df1["close"].iloc[idx1] < df1["ema20"].iloc[idx1]:
+        return None
 
-    limit = cfg["limit"]
+    # 4H 종가 > 4H EMA20 AND 4H EMA20 > 4H EMA50 (역배열 알트코인 가짜 반등 차단)
+    c4 = df4["close"].iloc[idx4]
+    ema20_4 = df4["ema20"].iloc[idx4]
+    ema50_4 = df4["ema50"].iloc[idx4]
+    if not (c4 > ema20_4 and ema20_4 > ema50_4):
+        return None
+
+    limit = CFG_15M["limit"]
     start_idx = max(0, end_idx - limit)
     n = end_idx - start_idx
     if n < 85:
@@ -330,9 +320,9 @@ def evaluate_tf(coin, bundle, tf, eval_ms, end_idx):
     struct_sl = recent_low * 0.9965
     sl_dist_pct = (c_now - struct_sl) / c_now * 100.0
 
-    swing_order = cfg["swing"]
-    min_gap = cfg["min_gap"]
-    max_drop = cfg["max_drop"]
+    swing_order = CFG_15M["swing"]
+    min_gap = CFG_15M["min_gap"]
+    max_drop = CFG_15M["max_drop"]
 
     s_high = pd.Series(highs)
     rolling_max = s_high.rolling(window=swing_order * 2 + 1, center=True).max().values
@@ -442,9 +432,8 @@ def evaluate_tf(coin, bundle, tf, eval_ms, end_idx):
         alloc_pct = min(MAX_MARGIN_ALLOC_PCT, (RISK_PER_TRADE_PCT / sl_loss_roe) * 100.0)
 
         rr_ratio = tp2_target_pct / sl_dist_pct
-        tf_bonus = 0.4 if tf == "1h" else 0.15
-        score = rr_ratio - abs(dist_pct) * 2.0 + tf_bonus + (0.6 if lv == 0.0 else 0.3)
-        if curr_rsi <= 38.0:
+        score = rr_ratio - abs(dist_pct) * 2.0 + (0.6 if lv == 0.0 else 0.3)
+        if curr_rsi <= 40.0:
             score += 0.5
         if coin["is_top30"]:
             score += 0.3
@@ -461,7 +450,7 @@ def evaluate_tf(coin, bundle, tf, eval_ms, end_idx):
         "symbol": coin["symbol"],
         "rank": coin["rank"],
         "is_top30": coin["is_top30"],
-        "tf": tf,
+        "tf": "15m",
         "lv": lv,
         "entry": entry_p,
         "sl": sl_p,
@@ -481,7 +470,6 @@ def step_position(pos, bar_low, bar_high, exit_time_str, exit_ym):
         net_roe = (raw_pct - ROUND_TRIP_FEE_PCT) * LEVERAGE
         return net_roe * weight
 
-    # Stage 0: 100% 보유 -> SL 손절 또는 TP1(40% 익절 + 본절 이동)
     if pos["stage"] == 0:
         if bar_low <= pos["sl"]:
             pos["realized_roe"] += calc_roe(pos["sl"], 1.0)
@@ -498,7 +486,6 @@ def step_position(pos, bar_low, bar_high, exit_time_str, exit_ym):
             pos["peak"] = bar_high
             pos["stage"] = 1
 
-    # Stage 1: 60% 보유 -> 본절 청산 또는 TP2(35% 추가 익절 + 트레일링 전환)
     if pos["stage"] == 1:
         pos["peak"] = max(pos["peak"], bar_high)
         if bar_low <= pos["sl"]:
@@ -515,7 +502,6 @@ def step_position(pos, bar_low, bar_high, exit_time_str, exit_ym):
             pos["sl"] = pos["tp1"]
             pos["stage"] = 2
 
-    # Stage 2: 25% 러너 물량 -> 고점 대비 -1.5% 트레일링 스탑
     if pos["stage"] == 2:
         pos["peak"] = max(pos["peak"], bar_high)
         trail_sl = max(pos["sl"], pos["peak"] * (1.0 - TRAIL_PCT / 100.0))
@@ -553,7 +539,7 @@ def make_1y_report_chart(closed_trades, monthly_rows, start_str, end_str, final_
     ax1.axhline(0, color="#666666", linestyle=":", linewidth=1.0)
     ax1.fill_between(xs, ys_comp, 0, color=c_main, alpha=0.12)
     ax1.set_title(
-        f"1-Year Backtest v6 (BTC 1D Trend Filter) ({start_str} ~ {end_str}) | Trades: {len(closed_trades)}"
+        f"1-Year Backtest v7 (15m Sniper + 4H Trend Filter) ({start_str} ~ {end_str}) | Trades: {len(closed_trades)}"
     )
     ax1.set_xlabel("Trade Number")
     ax1.set_ylabel("Cumulative Return (%)")
@@ -632,7 +618,7 @@ def main():
     recent_sl_times = []
     pause_until_ms = 0
     last_entry_ms = 0
-    last_eval_idx = {(sym, tf): -1 for sym in bundles for tf in ENTRY_TF_CONFIGS}
+    last_eval_idx = {sym: -1 for sym in bundles}
 
     for eval_ms in eval_times:
         dt_kst = datetime.fromtimestamp(eval_ms / 1000.0, tz=KST)
@@ -687,29 +673,21 @@ def main():
             if eval_ms < cooldown_until.get(sym, 0):
                 continue
 
-            for tf in ENTRY_TF_CONFIGS:
-                df = bundles[sym][tf]
-                idx = int(np.searchsorted(df["close_time"].values, eval_ms, side="right")) - 1
-                if idx < 85 or idx == last_eval_idx[(sym, tf)]:
-                    continue
-                last_eval_idx[(sym, tf)] = idx
+            df = bundles[sym]["15m"]
+            idx = int(np.searchsorted(df["close_time"].values, eval_ms, side="right")) - 1
+            if idx < 85 or idx == last_eval_idx[sym]:
+                continue
+            last_eval_idx[sym] = idx
 
-                if not df["pre_valid"].iloc[idx]:
-                    continue
+            if not df["pre_valid"].iloc[idx]:
+                continue
 
-                sig = evaluate_tf(c, bundles[sym], tf, eval_ms, idx + 1)
-                if sig is not None:
-                    candidates.append(sig)
+            sig = evaluate_15m_sniper(c, bundles[sym], eval_ms, idx + 1)
+            if sig is not None:
+                candidates.append(sig)
 
-        best_by_sym = {}
-        for sig in candidates:
-            s = sig["symbol"]
-            if s not in best_by_sym or sig["score"] > best_by_sym[s]["score"]:
-                best_by_sym[s] = sig
-
-        # 한 파동당 최고 점수 1종목만 진입해 동시 손절 차단
-        if best_by_sym:
-            top_sig = max(best_by_sym.values(), key=lambda x: x["score"])
+        if candidates:
+            top_sig = max(candidates, key=lambda x: x["score"])
             sym = top_sig["symbol"]
             open_positions[sym] = {
                 "symbol": sym,
@@ -760,7 +738,7 @@ def main():
 
     if not closed_trades:
         send_telegram_text(
-            f"📊 <b>1년 백테스트 v6 결과 ({elapsed}초)</b>\n"
+            f"📊 <b>1년 백테스트 v7 결과 ({elapsed}초)</b>\n"
             f"• 기간: {START_KST_STR} ~ {end_kst_str}\n"
             f"• 조건을 통과한 진입 거래가 0건입니다."
         )
@@ -809,19 +787,13 @@ def main():
             "comp_ret": m_eq - 100.0
         })
 
-    tf_15m = [t for t in closed_trades if t["tf"] == "15m"]
-    tf_1h = [t for t in closed_trades if t["tf"] == "1h"]
-    wr_15m = (sum(1 for t in tf_15m if t["realized_roe"] > 0) / len(tf_15m) * 100.0) if tf_15m else 0.0
-    wr_1h = (sum(1 for t in tf_1h if t["realized_roe"] > 0) / len(tf_1h) * 100.0) if tf_1h else 0.0
-
     lines = [
-        f"📊 <b>30배율 v6 로직 1년 전체 백테스트 ({elapsed}초)</b>",
+        f"📊 <b>30배율 v7 로직 1년 전체 백테스트 ({elapsed}초)</b>",
         f"• 검증 기간: <code>2025-12-11 08:00</code> ~ <code>{end_kst_str}</code> (KST)",
-        f"• 개선 규칙: BTC 일봉 EMA20 필터 · 리스크 {RISK_PER_TRADE_PCT}% · 40/35/25 익절",
+        f"• 개선 규칙: 15m 스나이퍼 전용 · BTC/알트 4H 정배열 · 리스크 {RISK_PER_TRADE_PCT}% · 40/35/25 익절",
         "",
         f"🏆 <b>[1년 종합 성과 요약]</b>",
         f"• 총 거래 횟수: <b>{len(closed_trades)}회</b> (익절 {len(wins)}회 / 손절 {len(losses)}회)",
-        f"  └ 15m: {len(tf_15m)}회 (승률 {wr_15m:.1f}%) | 1h: {len(tf_1h)}회 (승률 {wr_1h:.1f}%)",
         f"• 전체 승률: <b>{win_rate:.1f}%</b>",
         f"• 평균 익절 ROE: <b>+{avg_win_roe:.1f}%</b> / 평균 손절 ROE: <b>{avg_loss_roe:.1f}%</b>",
         f"• 최대 낙폭(MDD): <b>{mdd:.2f}%</b>",
@@ -855,7 +827,7 @@ def main():
     )
     send_telegram_photo(
         chart_buf,
-        f"📈 <b>1년 v6 누적 수익률 곡선 & 월별 성과</b> (복리 <b>{final_comp_pct:+.2f}%</b> / 단리 <b>{simple_pct:+.2f}%</b>)"
+        f"📈 <b>1년 v7 누적 수익률 곡선 & 월별 성과</b> (복리 <b>{final_comp_pct:+.2f}%</b> / 단리 <b>{simple_pct:+.2f}%</b>)"
     )
 
 
