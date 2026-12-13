@@ -1,5 +1,6 @@
 import os
 import io
+import json
 import time
 from datetime import datetime, timezone, timedelta
 import requests
@@ -12,7 +13,7 @@ import matplotlib.pyplot as plt
 from concurrent.futures import ThreadPoolExecutor
 
 # ==========================================
-# [보조 봇 설정: 시각적 평행채널·지지선 스캐너]
+# [보조 봇 설정: 시각적 평행채널 스캐너 + 안 C 가상 결과 추적]
 # - 기존 메인 봇(scanner.py v12)과 독립 실행 (건당 리스크 0.5% 권장)
 # ==========================================
 MAX_COINS = 100                 # 업비트·바이낸스 공통 상위 100개 종목 스캔
@@ -22,6 +23,11 @@ RISK_PER_TRADE_PCT = 0.5        # 보조 계좌 1회 최대 손실 권장 (총�
 MAX_MARGIN_ALLOC_PCT = 15.0     # 1회 최대 증거금 상한 (총시드의 15.0%)
 MAX_ALERTS_PER_RUN = 2          # 2시간 실행당 최상위 후보 최대 2개만 발송
 
+# [안 C: 타임프레임별 차등 만료 시간]
+EXPIRE_HOURS_1H = 6             # 1H 채널 알람 미도달 시 6시간 뒤 정산
+EXPIRE_HOURS_4H = 16            # 4H 채널 알람 미도달 시 16시간 뒤 정산
+LOG_FILE = "sub_signals_log.json"
+
 # [채널 작도 & 지지 반등 탐지 파라미터]
 LOOKBACK_BARS = 160             # 작도 기준 캔들 수
 MIN_CH_WIDTH_PCT = 3.0          # 최소 채널 폭 (3.0% 미만 좁은 횡보 제외)
@@ -30,9 +36,7 @@ TOUCH_TOL_NEAR_PCT = 0.55       # 지지선 하단 허용 오차 (-0.55%)
 TOUCH_TOL_FAR_PCT = 0.75        # 지지선 상단 허용 오차 (+0.75%)
 MAX_RSI_SUPPORT = 56.0          # 과매수 추격 방지 (눌림목 구간만 허용)
 
-# [실행 주기 연동 중복 방지]
-# scanner_sub.yml이 2시간마다(:07분) 실행되므로, 마감 후 50분 이내 봉만 알림 시 중복 0건
-MAX_CANDLE_AGE_MIN = 50
+MAX_CANDLE_AGE_MIN = 50         # 2시간 주기 실행 기준 중복 알림 방지
 # ==========================================
 
 TOKEN = (os.environ.get("TELEGRAM_TOKEN") or "").strip()
@@ -56,12 +60,205 @@ def fmt_price(p):
     return f"{p:,.6f}"
 
 
+def load_log():
+    default_log = {
+        "open": [],
+        "stats": {
+            "total": 0,
+            "wins": 0,
+            "losses": 0,
+            "tp_hits": 0,
+            "sl_hits": 0,
+            "expired": 0,
+            "sum_roe": 0.0,
+        },
+        "closed_recent_ids": [],
+    }
+    if not os.path.exists(LOG_FILE):
+        return default_log
+    try:
+        with open(LOG_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        for k, v in default_log.items():
+            if k not in data:
+                data[k] = v
+        for k, v in default_log["stats"].items():
+            if k not in data["stats"]:
+                data["stats"][k] = v
+        return data
+    except Exception:
+        return default_log
+
+
+def save_log(log_data):
+    with open(LOG_FILE, "w", encoding="utf-8") as f:
+        json.dump(log_data, f, ensure_ascii=False, indent=2)
+
+
+def send_telegram_text(text):
+    url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
+    data = {
+        "chat_id": CHAT_ID,
+        "text": text,
+        "parse_mode": "HTML",
+        "disable_web_page_preview": True,
+    }
+    resp = session.post(url, data=data, timeout=15)
+    resp.raise_for_status()
+
+
 def send_telegram_photo(img_buf, caption):
     url = f"https://api.telegram.org/bot{TOKEN}/sendPhoto"
     files = {"photo": ("channel_sub_alert.png", img_buf, "image/png")}
     data = {"chat_id": CHAT_ID, "caption": caption, "parse_mode": "HTML"}
     resp = session.post(url, files=files, data=data, timeout=15)
     resp.raise_for_status()
+
+
+def fetch_5m_path(symbol, start_ms, end_ms):
+    if start_ms >= end_ms:
+        return []
+    url = "https://data-api.binance.vision/api/v3/klines"
+    params = {
+        "symbol": symbol,
+        "interval": "5m",
+        "startTime": int(start_ms),
+        "endTime": int(end_ms),
+        "limit": 1000,
+    }
+    try:
+        res = session.get(url, params=params, timeout=(4, 8))
+        if res.status_code != 200:
+            return []
+        return res.json() or []
+    except requests.RequestException:
+        return []
+
+
+def evaluate_open_signals(log_data, now_ms):
+    """저장된 가상 포지션들의 5분봉 경로를 확인하여 TP/SL 선터치 및 만료 정산"""
+    open_list = log_data.get("open", [])
+    if not open_list:
+        return False
+
+    remaining = []
+    changed = False
+    stats = log_data["stats"]
+    closed_ids = log_data.setdefault("closed_recent_ids", [])
+
+    for pos in open_list:
+        sym = pos["symbol"]
+        entry = float(pos["entry"])
+        sl = float(pos["sl"])
+        tp = float(pos["tp"])
+        lev = float(pos.get("leverage", LEVERAGE))
+        alloc_pct = float(pos.get("alloc_pct", 5.0))
+        entry_ms = int(pos["candle_close_ms"])
+        expire_hours = int(pos.get("expire_hours", EXPIRE_HOURS_1H))
+        expire_ms = entry_ms + expire_hours * 3600_000
+
+        query_end = min(now_ms, expire_ms + 300_000)
+        rows = fetch_5m_path(sym, entry_ms + 1, query_end)
+
+        max_high = entry
+        min_low = entry
+        closed = False
+        outcome = ""
+        exit_price = entry
+        exit_ms = now_ms
+        last_valid_close = None
+        last_valid_ms = entry_ms
+
+        for r in rows:
+            bar_open_ms = int(r[0])
+            bar_high = float(r[2])
+            bar_low = float(r[3])
+            bar_close = float(r[4])
+            bar_close_ms = int(r[6])
+
+            if bar_open_ms >= expire_ms:
+                break
+
+            max_high = max(max_high, bar_high)
+            min_low = min(min_low, bar_low)
+            last_valid_close = bar_close
+            last_valid_ms = min(bar_close_ms, expire_ms)
+
+            # 같은 5분봉 내 동시 터치 시 보수적으로 손절(SL) 우선 판정
+            if bar_low <= sl:
+                closed = True
+                outcome = "SL손절"
+                exit_price = sl
+                exit_ms = bar_close_ms
+                break
+            if bar_high >= tp:
+                closed = True
+                outcome = "TP익절"
+                exit_price = tp
+                exit_ms = bar_close_ms
+                break
+
+        if not closed and now_ms >= expire_ms:
+            if last_valid_close is not None:
+                exit_price = last_valid_close
+                exit_ms = expire_ms
+                raw_check = (exit_price - entry) / entry * 100.0 - ROUND_TRIP_FEE_PCT
+                outcome = f"{expire_hours}h만료(수익)" if raw_check > 0 else f"{expire_hours}h만료(손실)"
+                closed = True
+
+        if not closed:
+            remaining.append(pos)
+            continue
+
+        changed = True
+        raw_pct = (exit_price - entry) / entry * 100.0
+        net_roe = (raw_pct - ROUND_TRIP_FEE_PCT) * lev
+        seed_pnl_pct = net_roe * (alloc_pct / 100.0)
+
+        mfe_roe = ((max_high - entry) / entry * 100.0) * lev
+        mae_roe = ((min_low - entry) / entry * 100.0) * lev
+
+        stats["total"] += 1
+        if net_roe > 0:
+            stats["wins"] += 1
+        else:
+            stats["losses"] += 1
+
+        if outcome == "TP익절":
+            stats["tp_hits"] += 1
+        elif outcome == "SL손절":
+            stats["sl_hits"] += 1
+        else:
+            stats["expired"] += 1
+        stats["sum_roe"] = round(stats["sum_roe"] + net_roe, 2)
+
+        win_rate = (stats["wins"] / stats["total"] * 100.0) if stats["total"] > 0 else 0.0
+        avg_roe = (stats["sum_roe"] / stats["total"]) if stats["total"] > 0 else 0.0
+
+        elapsed_min = max(5, int((exit_ms - entry_ms) / 60_000))
+        el_h, el_m = divmod(elapsed_min, 60)
+        elapsed_str = f"{el_h}시간 {el_m}분" if el_h > 0 else f"{el_m}분"
+        exit_dt_str = datetime.fromtimestamp(exit_ms / 1000.0, tz=KST).strftime("%m/%d %H:%M")
+
+        icon = "🟢" if net_roe > 0 else "🔴"
+        msg = (
+            f"{icon} <b>[보조·가상결과] {sym}</b> (<code>{pos['tf']}</code> · <b>{outcome}</b>)\n"
+            f"• 포착 구조: {pos['pattern']}\n"
+            f"• 보유 경과: <code>{pos['entry_time_str']}</code> → <code>{exit_dt_str}</code> ({elapsed_str})\n"
+            f"• 가격 변화: <code>{fmt_price(entry)}</code> → <code>{fmt_price(exit_price)}</code> ({raw_pct:+.2f}%)\n"
+            f"• <b>가상 수익률(10배): ROE {net_roe:+.1f}%</b> (보조계좌 {seed_pnl_pct:+.2f}%)\n"
+            f"• 구간 최고/최저(MFE/MAE): <b>+{mfe_roe:.1f}%</b> / <b>{mae_roe:.1f}%</b>\n\n"
+            f"📊 <b>[보조 스캐너 누적 가상 성적]</b>\n"
+            f"• 총 <b>{stats['total']}전 {stats['wins']}승 {stats['losses']}패</b> (승률 <b>{win_rate:.1f}%</b> · 평균 ROE <b>{avg_roe:+.1f}%</b>)\n"
+            f"• 세부: TP익절 {stats['tp_hits']} / SL손절 {stats['sl_hits']} / 만료 {stats['expired']}"
+        )
+        send_telegram_text(msg)
+        closed_ids.append(pos["id"])
+        time.sleep(0.4)
+
+    log_data["open"] = remaining
+    log_data["closed_recent_ids"] = closed_ids[-200:]
+    return changed
 
 
 def fetch_klines_live(symbol, interval, limit, now_ms):
@@ -162,7 +359,7 @@ def fetch_symbol_data(args):
     return sym, {"1h": df_1h, "4h": df_4h}
 
 
-def detect_ascending_channel(coin, df, tf_label, candle_dt):
+def detect_ascending_channel(coin, df, tf_label, candle_dt, last_close_ms):
     """패턴 1: 상승 평행채널 하단(0.0선) 또는 중단(0.5선) 눌림목 탐지"""
     df_sub = df.tail(LOOKBACK_BARS).reset_index(drop=True)
     n = len(df_sub)
@@ -183,7 +380,6 @@ def detect_ascending_channel(coin, df, tf_label, candle_dt):
     if np.isnan(atr) or atr <= 0 or rsi > MAX_RSI_SUPPORT:
         return None
 
-    # 직전 마감 캔들이 반등(양봉 또는 긴 아래꼬리) 형태인지 확인
     c_range = h_now - l_now
     if c_range <= 0:
         return None
@@ -217,13 +413,11 @@ def detect_ascending_channel(coin, df, tf_label, candle_dt):
         if not (0.015 <= slope_pct_per_bar <= 0.45):
             continue
 
-        # 두 저점 사이 및 이후 저점이 하단 추세선을 크게 이탈하지 않았는지 검증
         check_span = np.arange(x1 + 1, n - 1)
         base_line = y1 + slope * (check_span - x1)
         if np.any(closes[check_span] < base_line * 0.990):
             continue
 
-        # 평행 상단 레일 높이 H 산출
         hi_span = np.arange(x1 + 3, n - 3)
         if len(hi_span) < 10:
             continue
@@ -233,7 +427,6 @@ def detect_ascending_channel(coin, df, tf_label, candle_dt):
         if not (MIN_CH_WIDTH_PCT <= ch_width_pct <= MAX_CH_WIDTH_PCT):
             continue
 
-        # 접점(Touch) 횟수 계산 (작도 신뢰도 점수)
         bot_touches = sum(
             1 for i in swing_lo if i >= x1 and abs(lows[i] - (y1 + slope * (i - x1))) / lows[i] <= 0.008
         )
@@ -257,7 +450,6 @@ def detect_ascending_channel(coin, df, tf_label, candle_dt):
             if not (lows[-1] <= target_p * 1.0035 or lows[-2] <= (target_p - slope) * 1.0035):
                 continue
 
-            # 손절가 & 참고 2R 목표가 산출
             ref_sl = min(float(np.min(lows[-3:])) - 0.35 * atr, target_p - 1.1 * atr)
             sl_pct = (c_now - ref_sl) / c_now * 100.0
             if not (0.7 <= sl_pct <= 4.5):
@@ -285,10 +477,12 @@ def detect_ascending_channel(coin, df, tf_label, candle_dt):
             if score > best_score:
                 best_score = score
                 best_cand = {
+                    "id": f"{coin['symbol']}_{tf_label}_{last_close_ms}",
                     "symbol": coin["symbol"],
                     "rank": coin["rank"],
                     "tf": tf_label,
                     "candle_time": candle_dt,
+                    "candle_close_ms": last_close_ms,
                     "pattern": f"상승 평행채널 {lv_name}",
                     "touches": f"하단 {bot_touches}회 · 상단 {top_touches}회",
                     "ch_width_pct": ch_width_pct,
@@ -316,7 +510,7 @@ def detect_ascending_channel(coin, df, tf_label, candle_dt):
     return best_cand
 
 
-def detect_breakout_channel(coin, df, tf_label, candle_dt):
+def detect_breakout_channel(coin, df, tf_label, candle_dt, last_close_ms):
     """패턴 2: 하락 추세선 돌파 후 피보나치 평행채널(0.0선 / 1.0선) 지지 리테스트"""
     df_sub = df.tail(LOOKBACK_BARS).reset_index(drop=True)
     n = len(df_sub)
@@ -424,10 +618,12 @@ def detect_breakout_channel(coin, df, tf_label, candle_dt):
             - abs(dist_pct) * 1.5
         )
         return {
+            "id": f"{coin['symbol']}_{tf_label}_{last_close_ms}",
             "symbol": coin["symbol"],
             "rank": coin["rank"],
             "tf": tf_label,
             "candle_time": candle_dt,
+            "candle_close_ms": last_close_ms,
             "pattern": f"피보나치 채널 {lv_name}",
             "touches": "돌파 후 리테스트 확인",
             "ch_width_pct": ch_width_pct,
@@ -469,7 +665,6 @@ def make_channel_chart(sig):
 
     fig, ax = plt.subplots(figsize=(11.0, 5.6))
 
-    # 캔들스틱 렌더링 (양봉 녹색 / 음봉 적색)
     up_mask = closes >= opens
     dn_mask = ~up_mask
     ax.vlines(xs[up_mask], lows[up_mask], highs[up_mask], color="#26a69a", linewidth=0.9)
@@ -490,7 +685,6 @@ def make_channel_chart(sig):
     )
     ax.plot(xs, e20, color="#fb8c00", linewidth=1.0, alpha=0.8, label="EMA20")
 
-    # 평행채널 작도선 렌더링
     x1 = sig["x1"]
     ch_xs = np.arange(x1, n)
     line_0 = sig["y1"] + sig["slope"] * (ch_xs - x1)
@@ -509,7 +703,6 @@ def make_channel_chart(sig):
     else:
         ax.scatter([sig["x1"], sig["x2"]], [sig["y1"], sig["y2"]], color="#1565c0", s=42, zorder=5)
 
-    # 진입 / 손절 / 목표가 가이드선
     ax.axhline(sig["entry"], color="#2e7d32", linestyle="-.", linewidth=1.1, label=f"Entry {fmt_price(sig['entry'])}")
     ax.axhline(sig["sl"], color="#d32f2f", linestyle="--", linewidth=1.1, label=f"Ref SL {fmt_price(sig['sl'])}")
     ax.axhline(sig["tp"], color="#00897b", linestyle="--", linewidth=1.1, label=f"Ref TP {fmt_price(sig['tp'])}")
@@ -535,8 +728,17 @@ def main():
         raise RuntimeError("Telegram Secrets(TELEGRAM_TOKEN, TELEGRAM_CHAT_ID) 설정이 필요합니다.")
 
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    log_data = load_log()
+
+    # 1. 기존 추적 중인 가상 포지션 결과 먼저 판정 및 알림 발송
+    log_changed = evaluate_open_signals(log_data, now_ms)
+
+    open_syms = {p["symbol"] for p in log_data.get("open", [])}
+    seen_ids = set(log_data.get("closed_recent_ids", [])) | {p["id"] for p in log_data.get("open", [])}
+
+    # 2. 신규 평행채널 후보 스캔
     coins = get_top_matched_symbols(MAX_COINS)
-    fetch_args = [(c, now_ms) for c in coins]
+    fetch_args = [(c, now_ms) for c in coins if c["symbol"] not in open_syms]
 
     data_map = {}
     with ThreadPoolExecutor(max_workers=20) as executor:
@@ -550,7 +752,6 @@ def main():
         if sym not in data_map:
             continue
 
-        # 4H 및 1H 순으로 검사하여 방금 마감된(50분 이내) 캔들만 후보 등록
         best_for_coin = None
         for tf_key, tf_label in [("4h", "4H"), ("1h", "1H")]:
             df_tf = data_map[sym][tf_key]
@@ -558,9 +759,13 @@ def main():
             if (now_ms - last_close_ms) > MAX_CANDLE_AGE_MIN * 60_000:
                 continue
 
+            sig_id = f"{sym}_{tf_label}_{last_close_ms}"
+            if sig_id in seen_ids:
+                continue
+
             candle_dt = datetime.fromtimestamp(last_close_ms / 1000.0, tz=KST).strftime("%m/%d %H:%M")
-            s1 = detect_ascending_channel(c, df_tf, tf_label, candle_dt)
-            s2 = detect_breakout_channel(c, df_tf, tf_label, candle_dt)
+            s1 = detect_ascending_channel(c, df_tf, tf_label, candle_dt, last_close_ms)
+            s2 = detect_breakout_channel(c, df_tf, tf_label, candle_dt, last_close_ms)
 
             for s in (s1, s2):
                 if s is not None and (best_for_coin is None or s["score"] > best_for_coin["score"]):
@@ -569,27 +774,47 @@ def main():
         if best_for_coin is not None:
             candidates.append(best_for_coin)
 
-    print(f"[Sub Scanner Complete] Visual channel candidates: {len(candidates)}")
-    if not candidates:
-        return
+    print(f"[Sub Scanner Complete] Open tracked: {len(log_data['open'])}, New candidates: {len(candidates)}")
 
-    candidates.sort(key=lambda x: x["score"], reverse=True)
-    for sig in candidates[:MAX_ALERTS_PER_RUN]:
-        caption = (
-            f"📐 <b>[보조·채널스캐너] {sig['symbol']}</b> (업비트 {sig['rank']}위 · <code>{sig['tf']}</code>)\n"
-            f"• 마감 시각: <code>{sig['candle_time']}</code> KST\n"
-            f"• 포착 구조: <b>{sig['pattern']}</b> ({sig['touches']})\n"
-            f"• 채널 폭 / RSI: 폭 <b>{sig['ch_width_pct']:.1f}%</b> · RSI(14) <b>{sig['rsi']:.1f}</b>\n"
-            f"• 보조 권장 비중: <b>10배 격리 · 총시드의 {sig['alloc_pct']:.1f}%</b> (손절 시 -{RISK_PER_TRADE_PCT:.1f}%)\n\n"
-            f"🎯 <b>[시각 확인 후 진입 참고가]</b>\n"
-            f"• 현재가(진입 참고): <code>{fmt_price(sig['entry'])}</code>\n"
-            f"• 참고 손절(SL): <code>{fmt_price(sig['sl'])}</code> (-{sig['sl_pct']:.2f}% / ROE -{sig['sl_roe']:.1f}%)\n"
-            f"• 참고 목표(TP): <code>{fmt_price(sig['tp'])}</code> (+{sig['tp_pct']:.2f}% / ROE +{sig['tp_roe']:.1f}% · <b>손익비 {sig['rr']:.1f}:1</b>)\n"
-            f"※ <i>첨부 차트의 평행채널 선이 깔끔해 보일 때만 소액 진입하세요.</i>"
-        )
-        chart_buf = make_channel_chart(sig)
-        send_telegram_photo(chart_buf, caption)
-        time.sleep(0.5)
+    if candidates:
+        candidates.sort(key=lambda x: x["score"], reverse=True)
+        for sig in candidates[:MAX_ALERTS_PER_RUN]:
+            expire_h = EXPIRE_HOURS_1H if sig["tf"] == "1H" else EXPIRE_HOURS_4H
+            caption = (
+                f"📐 <b>[보조·채널스캐너] {sig['symbol']}</b> (업비트 {sig['rank']}위 · <code>{sig['tf']}</code>)\n"
+                f"• 마감 시각: <code>{sig['candle_time']}</code> KST\n"
+                f"• 포착 구조: <b>{sig['pattern']}</b> ({sig['touches']})\n"
+                f"• 채널 폭 / RSI: 폭 <b>{sig['ch_width_pct']:.1f}%</b> · RSI(14) <b>{sig['rsi']:.1f}</b>\n"
+                f"• 보조 권장 비중: <b>10배 격리 · 총시드의 {sig['alloc_pct']:.1f}%</b> (손절 시 -{RISK_PER_TRADE_PCT:.1f}%)\n\n"
+                f"🎯 <b>[시각 확인 후 진입 참고가]</b>\n"
+                f"• 현재가(진입 참고): <code>{fmt_price(sig['entry'])}</code>\n"
+                f"• 참고 손절(SL): <code>{fmt_price(sig['sl'])}</code> (-{sig['sl_pct']:.2f}% / ROE -{sig['sl_roe']:.1f}%)\n"
+                f"• 참고 목표(TP): <code>{fmt_price(sig['tp'])}</code> (+{sig['tp_pct']:.2f}% / ROE +{sig['tp_roe']:.1f}% · <b>손익비 {sig['rr']:.1f}:1</b>)\n"
+                f"⏱️ <i>가상 결과 자동 추적: TP/SL 도달 시 즉시 · 미도달 시 {expire_h}시간 뒤 정산</i>"
+            )
+            chart_buf = make_channel_chart(sig)
+            send_telegram_photo(chart_buf, caption)
+
+            log_data["open"].append({
+                "id": sig["id"],
+                "symbol": sig["symbol"],
+                "rank": sig["rank"],
+                "tf": sig["tf"],
+                "pattern": sig["pattern"],
+                "candle_close_ms": sig["candle_close_ms"],
+                "entry_time_str": sig["candle_time"],
+                "entry": round(sig["entry"], 8),
+                "sl": round(sig["sl"], 8),
+                "tp": round(sig["tp"], 8),
+                "alloc_pct": round(sig["alloc_pct"], 2),
+                "leverage": LEVERAGE,
+                "expire_hours": expire_h,
+            })
+            log_changed = True
+            time.sleep(0.5)
+
+    if log_changed or not os.path.exists(LOG_FILE):
+        save_log(log_data)
 
 
 if __name__ == "__main__":
