@@ -1,0 +1,30 @@
+name: Sub Visual Channel Scanner
+
+on:
+  schedule:
+    # 2시간마다 정각 7분 후 실행 (중복 알림 0건 보장)
+    # KST 기준: 01:07, 03:07, 05:07, 07:07, 09:07, 11:07, 13:07, 15:07, 17:07, 19:07, 21:07, 23:07
+    - cron: '7 */2 * * *'
+  workflow_dispatch:
+
+jobs:
+  scan_sub:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          pip install requests pandas numpy matplotlib
+
+      - name: Run Sub Visual Channel Scanner
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python scanner_sub.py
