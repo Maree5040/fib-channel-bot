@@ -1,33 +1,34 @@
 {
   "open": [
     {
-      "id": "MTLUSDT_1H_1797181199999",
+      "id": "MTLUSDT_1H_1797202799999",
       "symbol": "MTLUSDT",
       "rank": 36,
       "tf": "1H",
       "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
-      "candle_close_ms": 1797181199999,
-      "entry_time_str": "12/14 01:59",
-      "entry": 0.1772,
-      "sl": 0.1719291,
-      "tp1": 0.202625,
-      "tp2": 0.22260244,
-      "alloc_pct": 1.64,
+      "candle_close_ms": 1797202799999,
+      "entry_time_str": "12/14 07:59",
+      "entry": 0.1757,
+      "sl": 0.17222813,
+      "tp1": 0.20180833,
+      "tp2": 0.22178578,
+      "alloc_pct": 2.43,
       "leverage": 10,
       "expire_hours": 6
     }
   ],
   "stats": {
-    "total": 2,
+    "total": 3,
     "wins": 0,
-    "losses": 2,
+    "losses": 3,
     "tp_hits": 0,
     "sl_hits": 2,
-    "expired": 0,
-    "sum_roe": -24.68
+    "expired": 1,
+    "sum_roe": -33.95
   },
   "closed_recent_ids": [
     "SAHARAUSDT_1H_1797137999999",
-    "MEUSDT_1H_1797137999999"
+    "MEUSDT_1H_1797137999999",
+    "MTLUSDT_1H_1797181199999"
   ]
 }
