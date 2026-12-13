@@ -1,31 +1,16 @@
 {
-  "open": [
-    {
-      "id": "MEUSDT_1H_1797137999999",
-      "symbol": "MEUSDT",
-      "rank": 85,
-      "tf": "1H",
-      "pattern": "상승 평행채널 0.0선(채널하단)",
-      "candle_close_ms": 1797137999999,
-      "entry_time_str": "12/13 13:59",
-      "entry": 0.02763,
-      "sl": 0.02723096,
-      "tp": 0.02850789,
-      "alloc_pct": 3.28,
-      "leverage": 10,
-      "expire_hours": 6
-    }
-  ],
+  "open": [],
   "stats": {
-    "total": 1,
+    "total": 2,
     "wins": 0,
-    "losses": 1,
+    "losses": 2,
     "tp_hits": 0,
-    "sl_hits": 1,
+    "sl_hits": 2,
     "expired": 0,
-    "sum_roe": -9.44
+    "sum_roe": -24.68
   },
   "closed_recent_ids": [
-    "SAHARAUSDT_1H_1797137999999"
+    "SAHARAUSDT_1H_1797137999999",
+    "MEUSDT_1H_1797137999999"
   ]
 }
