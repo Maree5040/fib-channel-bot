@@ -2,10 +2,13 @@ name: Sub Visual Channel Scanner
 
 on:
   schedule:
-    # 2시간마다 정각 7분 후 실행 (중복 알림 0건 보장)
+    # 2시간마다 정각 7분 후 실행 (신규 채널 스캔 + 기존 알람 가상 결과 추적)
     # KST 기준: 01:07, 03:07, 05:07, 07:07, 09:07, 11:07, 13:07, 15:07, 17:07, 19:07, 21:07, 23:07
     - cron: '7 */2 * * *'
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   scan_sub:
@@ -28,3 +31,16 @@ jobs:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python scanner_sub.py
+
+      - name: Save virtual tracking log
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if [ -f sub_signals_log.json ]; then
+            git add sub_signals_log.json
+            if ! git diff --staged --quiet; then
+              git commit -m "chore: update sub_signals_log.json [skip ci]"
+              git pull --rebase || true
+              git push
+            fi
+          fi
