@@ -19,7 +19,6 @@ LEVERAGE = 5                    # 추세 추종 전용 5배율
 ROUND_TRIP_FEE_PCT = 0.08       # 왕복 수수료 (0.08% -> 5배 ROE -0.4%)
 
 # [자금 관리 — v12 저낙폭 기준] 건당 손절 시 시드의 1.3% 손실 고정 (증거금 상한 25%)
-# ※ 수익 극대화(v11 수준)를 원할 경우 RISK_PER_TRADE_PCT = 2.0, MAX_MARGIN_ALLOC_PCT = 30.0 으로 조정
 RISK_PER_TRADE_PCT = 1.3        # 1회 최대 손실 허용치 (시드 대비 1.3%)
 MAX_MARGIN_ALLOC_PCT = 25.0     # 1회 최대 증거금 투입 상한 (시드 대비 25.0%)
 MAX_ALERTS_PER_RUN = 2          # 1회 마감당 최대 발송 알림 수 (동시 다발 진입 억제)
@@ -78,10 +77,14 @@ def send_telegram_photo(img_buf, caption):
 def fetch_klines_live(symbol, interval, limit, now_ms, is_4h=False):
     url = "https://data-api.binance.vision/api/v3/klines"
     params = {"symbol": symbol, "interval": interval, "limit": limit + 5}
-    res = session.get(url, params=params, timeout=(4, 8))
-    if res.status_code != 200:
+    try:
+        res = session.get(url, params=params, timeout=(4, 8))
+        if res.status_code != 200:
+            return None
+        rows = res.json()
+    except requests.RequestException:
         return None
-    rows = res.json()
+
     if not rows or len(rows) < 60:
         return None
 
@@ -230,14 +233,15 @@ def evaluate_4h_breakout(coin, bundle, now_ms):
     df4 = bundle["4h"]
     df1d = bundle["1d"]
 
+    if len(df4) < 51 or len(df1d) < 51:
+        return None
+
     # 1. 직전 마감 4시간봉이 방금 완성된 캔들(55분 이내)인지 확인해 중복 알림 방지
     last_close_ms = int(df4["close_time"].iloc[-1])
     if (now_ms - last_close_ms) > MAX_CANDLE_AGE_MIN * 60_000:
         return None
 
     # 2. 개별 코인 일봉(1D) 상승 추세(종가 > 1D EMA50) 확인
-    if len(df1d) < 51:
-        return None
     if float(df1d["close"].iloc[-1]) <= float(df1d["ema50"].iloc[-1]):
         return None
 
@@ -256,7 +260,7 @@ def evaluate_4h_breakout(coin, bundle, now_ms):
     plus_di = float(df4["plus_di"].iloc[-1])
     minus_di = float(df4["minus_di"].iloc[-1])
 
-    if any(np.isnan(x) for x in [d_hi, v_ma, atr]) or atr <= 0 or v_ma <= 0:
+    if any(np.isnan(x) for x in [d_hi, v_ma, atr, adx, adx_prev]) or atr <= 0 or v_ma <= 0:
         return None
 
     # 3. 30봉 박스권 돌파 + 양봉 + 윗꼬리/종가위치 품질 검증
@@ -326,7 +330,7 @@ def evaluate_4h_breakout(coin, bundle, now_ms):
         "trail_pct": trail_pct,
         "alloc_pct": alloc_pct,
         "score": score,
-        "df4": df_4h,
+        "df4": df4,  # 오타 수정 완료
     }
 
 
