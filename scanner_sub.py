@@ -13,8 +13,9 @@ import matplotlib.pyplot as plt
 from concurrent.futures import ThreadPoolExecutor
 
 # ==========================================
-# [보조 봇 설정: 시각적 평행채널 스캐너 + 안 C 가상 결과 추적]
-# - 기존 메인 봇(scanner.py v12)과 독립 실행 (건당 리스크 0.5% 권장)
+# [보조 봇 설정: 돌파 피보나치 채널 전용 스캐너 + 안 C 가상 결과 추적]
+# - 저점-저점 연결(상승 평행채널) 완전 폐기
+# - 고점-고점 하락 추세 돌파 후 리테스트(0.0선 기본) + 0.5/0.88선 분할익절 가이드
 # ==========================================
 MAX_COINS = 100                 # 업비트·바이낸스 공통 상위 100개 종목 스캔
 LEVERAGE = 10                   # 보조 단타·스윙 참고 배율 (10배 격리)
@@ -23,18 +24,26 @@ RISK_PER_TRADE_PCT = 0.5        # 보조 계좌 1회 최대 손실 권장 (총�
 MAX_MARGIN_ALLOC_PCT = 15.0     # 1회 최대 증거금 상한 (총시드의 15.0%)
 MAX_ALERTS_PER_RUN = 2          # 2시간 실행당 최상위 후보 최대 2개만 발송
 
+# [지지 레벨 설정] v14 검증 기준 0.0선(돌파 추세선)만 기본 활성
+# ※ 1.0선(채널 상단 지지)도 함께 보고 싶으면 True로 변경
+ALLOW_LEVEL_1_0 = False
+
 # [안 C: 타임프레임별 차등 만료 시간]
 EXPIRE_HOURS_1H = 6             # 1H 채널 알람 미도달 시 6시간 뒤 정산
 EXPIRE_HOURS_4H = 16            # 4H 채널 알람 미도달 시 16시간 뒤 정산
 LOG_FILE = "sub_signals_log.json"
 
-# [채널 작도 & 지지 반등 탐지 파라미터]
+# [돌파 피보나치 채널 작도 파라미터]
 LOOKBACK_BARS = 160             # 작도 기준 캔들 수
-MIN_CH_WIDTH_PCT = 3.0          # 최소 채널 폭 (3.0% 미만 좁은 횡보 제외)
-MAX_CH_WIDTH_PCT = 24.0         # 최대 채널 폭 (24.0% 초과 과대 변동 제외)
-TOUCH_TOL_NEAR_PCT = 0.55       # 지지선 하단 허용 오차 (-0.55%)
-TOUCH_TOL_FAR_PCT = 0.75        # 지지선 상단 허용 오차 (+0.75%)
+MIN_CH_WIDTH_PCT = 3.5          # 최소 채널 폭 (3.5% 미만 좁은 횡보 제외)
+MAX_CH_WIDTH_PCT = 30.0         # 최대 채널 폭 (30.0% 초과 과대 변동 제외)
+TOUCH_TOL_NEAR_PCT = 0.65       # 지지선 하단 허용 오차 (-0.65%)
+TOUCH_TOL_FAR_PCT = 0.80        # 지지선 상단 허용 오차 (+0.80%)
 MAX_RSI_SUPPORT = 56.0          # 과매수 추격 방지 (눌림목 구간만 허용)
+
+# [분할익절 가이드 기준]
+TP1_CH_LEVEL = 0.50             # 1차 익절(50%): 채널 중단 0.50선 -> 본절 이동
+TP2_CH_LEVEL = 0.88             # 2차 익절(50%): 채널 상단 직전 0.88선
 
 MAX_CANDLE_AGE_MIN = 50         # 2시간 주기 실행 기준 중복 알림 방지
 # ==========================================
@@ -136,7 +145,7 @@ def fetch_5m_path(symbol, start_ms, end_ms):
 
 
 def evaluate_open_signals(log_data, now_ms):
-    """저장된 가상 포지션들의 5분봉 경로를 확인하여 TP/SL 선터치 및 만료 정산"""
+    """저장된 가상 포지션들의 5분봉 경로를 확인하여 분할익절/SL 선터치 및 안 C 만료 정산"""
     open_list = log_data.get("open", [])
     if not open_list:
         return False
@@ -149,8 +158,12 @@ def evaluate_open_signals(log_data, now_ms):
     for pos in open_list:
         sym = pos["symbol"]
         entry = float(pos["entry"])
-        sl = float(pos["sl"])
-        tp = float(pos["tp"])
+        init_sl = float(pos["sl"])
+        has_split = ("tp1" in pos and "tp2" in pos)
+        tp1 = float(pos.get("tp1", pos.get("tp", entry * 1.02)))
+        tp2 = float(pos.get("tp2", pos.get("tp", entry * 1.04)))
+        be_sl = entry * 1.0018
+
         lev = float(pos.get("leverage", LEVERAGE))
         alloc_pct = float(pos.get("alloc_pct", 5.0))
         entry_ms = int(pos["candle_close_ms"])
@@ -160,14 +173,20 @@ def evaluate_open_signals(log_data, now_ms):
         query_end = min(now_ms, expire_ms + 300_000)
         rows = fetch_5m_path(sym, entry_ms + 1, query_end)
 
+        def calc_leg_roe(exit_p, weight):
+            raw = (exit_p - entry) / entry * 100.0
+            return (raw - ROUND_TRIP_FEE_PCT) * lev * weight
+
         max_high = entry
         min_low = entry
+        stage = 0
+        realized_roe = 0.0
+        rem_weight = 1.0
         closed = False
         outcome = ""
         exit_price = entry
         exit_ms = now_ms
         last_valid_close = None
-        last_valid_ms = entry_ms
 
         for r in rows:
             bar_open_ms = int(r[0])
@@ -182,29 +201,75 @@ def evaluate_open_signals(log_data, now_ms):
             max_high = max(max_high, bar_high)
             min_low = min(min_low, bar_low)
             last_valid_close = bar_close
-            last_valid_ms = min(bar_close_ms, expire_ms)
 
-            # 같은 5분봉 내 동시 터치 시 보수적으로 손절(SL) 우선 판정
-            if bar_low <= sl:
-                closed = True
-                outcome = "SL손절"
-                exit_price = sl
-                exit_ms = bar_close_ms
-                break
-            if bar_high >= tp:
-                closed = True
-                outcome = "TP익절"
-                exit_price = tp
-                exit_ms = bar_close_ms
-                break
+            if not has_split:
+                if bar_low <= init_sl:
+                    realized_roe = calc_leg_roe(init_sl, 1.0)
+                    rem_weight = 0.0
+                    exit_price = init_sl
+                    exit_ms = bar_close_ms
+                    outcome = "SL손절"
+                    closed = True
+                    break
+                if bar_high >= tp2:
+                    realized_roe = calc_leg_roe(tp2, 1.0)
+                    rem_weight = 0.0
+                    exit_price = tp2
+                    exit_ms = bar_close_ms
+                    outcome = "TP익절"
+                    closed = True
+                    break
+                continue
 
-        if not closed and now_ms >= expire_ms:
-            if last_valid_close is not None:
-                exit_price = last_valid_close
-                exit_ms = expire_ms
-                raw_check = (exit_price - entry) / entry * 100.0 - ROUND_TRIP_FEE_PCT
-                outcome = f"{expire_hours}h만료(수익)" if raw_check > 0 else f"{expire_hours}h만료(손실)"
-                closed = True
+            if stage == 0:
+                if bar_low <= init_sl:
+                    realized_roe += calc_leg_roe(init_sl, 1.0)
+                    rem_weight = 0.0
+                    exit_price = init_sl
+                    exit_ms = bar_close_ms
+                    outcome = "SL손절"
+                    closed = True
+                    break
+                if bar_high >= tp1:
+                    realized_roe += calc_leg_roe(tp1, 0.50)
+                    rem_weight = 0.50
+                    stage = 1
+                    if bar_high >= tp2:
+                        realized_roe += calc_leg_roe(tp2, 0.50)
+                        rem_weight = 0.0
+                        exit_price = tp2
+                        exit_ms = bar_close_ms
+                        outcome = "TP1+TP2완주"
+                        closed = True
+                        break
+            elif stage == 1:
+                if bar_low <= be_sl:
+                    realized_roe += calc_leg_roe(be_sl, 0.50)
+                    rem_weight = 0.0
+                    exit_price = be_sl
+                    exit_ms = bar_close_ms
+                    outcome = "TP1(50%)+본절"
+                    closed = True
+                    break
+                if bar_high >= tp2:
+                    realized_roe += calc_leg_roe(tp2, 0.50)
+                    rem_weight = 0.0
+                    exit_price = tp2
+                    exit_ms = bar_close_ms
+                    outcome = "TP1+TP2완주"
+                    closed = True
+                    break
+
+        if not closed and now_ms >= expire_ms and last_valid_close is not None:
+            realized_roe += calc_leg_roe(last_valid_close, rem_weight)
+            rem_weight = 0.0
+            exit_price = last_valid_close
+            exit_ms = expire_ms
+            if stage == 1:
+                outcome = f"TP1+{expire_hours}h만료"
+            else:
+                outcome = f"{expire_hours}h만료(수익)" if realized_roe > 0 else f"{expire_hours}h만료(손실)"
+            closed = True
 
         if not closed:
             remaining.append(pos)
@@ -212,7 +277,7 @@ def evaluate_open_signals(log_data, now_ms):
 
         changed = True
         raw_pct = (exit_price - entry) / entry * 100.0
-        net_roe = (raw_pct - ROUND_TRIP_FEE_PCT) * lev
+        net_roe = realized_roe
         seed_pnl_pct = net_roe * (alloc_pct / 100.0)
 
         mfe_roe = ((max_high - entry) / entry * 100.0) * lev
@@ -224,7 +289,7 @@ def evaluate_open_signals(log_data, now_ms):
         else:
             stats["losses"] += 1
 
-        if outcome == "TP익절":
+        if outcome in ("TP익절", "TP1+TP2완주", "TP1(50%)+본절"):
             stats["tp_hits"] += 1
         elif outcome == "SL손절":
             stats["sl_hits"] += 1
@@ -245,12 +310,12 @@ def evaluate_open_signals(log_data, now_ms):
             f"{icon} <b>[보조·가상결과] {sym}</b> (<code>{pos['tf']}</code> · <b>{outcome}</b>)\n"
             f"• 포착 구조: {pos['pattern']}\n"
             f"• 보유 경과: <code>{pos['entry_time_str']}</code> → <code>{exit_dt_str}</code> ({elapsed_str})\n"
-            f"• 가격 변화: <code>{fmt_price(entry)}</code> → <code>{fmt_price(exit_price)}</code> ({raw_pct:+.2f}%)\n"
+            f"• 최종 기준가: <code>{fmt_price(entry)}</code> → <code>{fmt_price(exit_price)}</code> ({raw_pct:+.2f}%)\n"
             f"• <b>가상 수익률(10배): ROE {net_roe:+.1f}%</b> (보조계좌 {seed_pnl_pct:+.2f}%)\n"
             f"• 구간 최고/최저(MFE/MAE): <b>+{mfe_roe:.1f}%</b> / <b>{mae_roe:.1f}%</b>\n\n"
             f"📊 <b>[보조 스캐너 누적 가상 성적]</b>\n"
             f"• 총 <b>{stats['total']}전 {stats['wins']}승 {stats['losses']}패</b> (승률 <b>{win_rate:.1f}%</b> · 평균 ROE <b>{avg_roe:+.1f}%</b>)\n"
-            f"• 세부: TP익절 {stats['tp_hits']} / SL손절 {stats['sl_hits']} / 만료 {stats['expired']}"
+            f"• 세부: 익절청산 {stats['tp_hits']} / SL손절 {stats['sl_hits']} / 만료 {stats['expired']}"
         )
         send_telegram_text(msg)
         closed_ids.append(pos["id"])
@@ -359,159 +424,8 @@ def fetch_symbol_data(args):
     return sym, {"1h": df_1h, "4h": df_4h}
 
 
-def detect_ascending_channel(coin, df, tf_label, candle_dt, last_close_ms):
-    """패턴 1: 상승 평행채널 하단(0.0선) 또는 중단(0.5선) 눌림목 탐지"""
-    df_sub = df.tail(LOOKBACK_BARS).reset_index(drop=True)
-    n = len(df_sub)
-    if n < 90:
-        return None
-
-    highs = df_sub["high"].values
-    lows = df_sub["low"].values
-    closes = df_sub["close"].values
-    opens = df_sub["open"].values
-    atr = float(df_sub["atr14"].iloc[-1])
-    rsi = float(df_sub["rsi14"].iloc[-1])
-    c_now = float(closes[-1])
-    o_now = float(opens[-1])
-    l_now = float(lows[-1])
-    h_now = float(highs[-1])
-
-    if np.isnan(atr) or atr <= 0 or rsi > MAX_RSI_SUPPORT:
-        return None
-
-    c_range = h_now - l_now
-    if c_range <= 0:
-        return None
-    close_pos = (c_now - l_now) / c_range
-    if close_pos < 0.48 or c_now < o_now * 0.996:
-        return None
-
-    swing = 4
-    rolling_min = pd.Series(lows).rolling(window=swing * 2 + 1, center=True).min().values
-    rolling_max = pd.Series(highs).rolling(window=swing * 2 + 1, center=True).max().values
-    swing_lo = np.where(lows == rolling_min)[0].tolist()
-    swing_hi = np.where(highs == rolling_max)[0].tolist()
-
-    early_lo = [i for i in swing_lo if swing <= i <= int(n * 0.50)]
-    if not early_lo:
-        return None
-    x1 = min(early_lo, key=lambda i: lows[i])
-    y1 = lows[x1]
-
-    best_cand = None
-    best_score = -999.0
-
-    for x2 in swing_lo:
-        if x2 < x1 + 18 or x2 > n - 8:
-            continue
-        y2 = lows[x2]
-        if y2 <= y1:
-            continue
-        slope = (y2 - y1) / (x2 - x1)
-        slope_pct_per_bar = (slope / y1) * 100.0
-        if not (0.015 <= slope_pct_per_bar <= 0.45):
-            continue
-
-        check_span = np.arange(x1 + 1, n - 1)
-        base_line = y1 + slope * (check_span - x1)
-        if np.any(closes[check_span] < base_line * 0.990):
-            continue
-
-        hi_span = np.arange(x1 + 3, n - 3)
-        if len(hi_span) < 10:
-            continue
-        dists = highs[hi_span] - (y1 + slope * (hi_span - x1))
-        H_val = float(np.max(dists))
-        ch_width_pct = (H_val / c_now) * 100.0
-        if not (MIN_CH_WIDTH_PCT <= ch_width_pct <= MAX_CH_WIDTH_PCT):
-            continue
-
-        bot_touches = sum(
-            1 for i in swing_lo if i >= x1 and abs(lows[i] - (y1 + slope * (i - x1))) / lows[i] <= 0.008
-        )
-        top_touches = sum(
-            1 for i in swing_hi if i >= x1 and abs(highs[i] - (y1 + slope * (i - x1) + H_val)) / highs[i] <= 0.010
-        )
-        if bot_touches < 2 or top_touches < 1:
-            continue
-
-        x_now = n - 1
-        bot_now = y1 + slope * (x_now - x1)
-        mid_now = bot_now + 0.5 * H_val
-        top_now = bot_now + H_val
-
-        for lv, target_p, lv_name in [(0.0, bot_now, "0.0선(채널하단)"), (0.5, mid_now, "0.5선(채널중단)")]:
-            if lv == 0.5 and rsi > 50.0:
-                continue
-            dist_pct = (c_now - target_p) / target_p * 100.0
-            if not (-TOUCH_TOL_NEAR_PCT <= dist_pct <= TOUCH_TOL_FAR_PCT):
-                continue
-            if not (lows[-1] <= target_p * 1.0035 or lows[-2] <= (target_p - slope) * 1.0035):
-                continue
-
-            ref_sl = min(float(np.min(lows[-3:])) - 0.35 * atr, target_p - 1.1 * atr)
-            sl_pct = (c_now - ref_sl) / c_now * 100.0
-            if not (0.7 <= sl_pct <= 4.5):
-                continue
-
-            upside_to_top = (top_now - c_now) / c_now * 100.0
-            if upside_to_top < sl_pct * 1.6:
-                continue
-
-            ref_tp = min(top_now * 0.996, c_now * (1.0 + (sl_pct * 2.2) / 100.0))
-            tp_pct = (ref_tp - c_now) / c_now * 100.0
-            rr_ratio = tp_pct / sl_pct
-
-            sl_roe = (sl_pct + ROUND_TRIP_FEE_PCT) * LEVERAGE
-            alloc_pct = min(MAX_MARGIN_ALLOC_PCT, (RISK_PER_TRADE_PCT / sl_roe) * 100.0)
-
-            score = (
-                bot_touches * 1.2
-                + top_touches * 1.2
-                + (1.0 if lv == 0.0 else 0.3)
-                + (0.8 if tf_label == "4H" else 0.0)
-                + (0.4 if coin["is_top30"] else 0.0)
-                - abs(dist_pct) * 1.5
-            )
-            if score > best_score:
-                best_score = score
-                best_cand = {
-                    "id": f"{coin['symbol']}_{tf_label}_{last_close_ms}",
-                    "symbol": coin["symbol"],
-                    "rank": coin["rank"],
-                    "tf": tf_label,
-                    "candle_time": candle_dt,
-                    "candle_close_ms": last_close_ms,
-                    "pattern": f"상승 평행채널 {lv_name}",
-                    "touches": f"하단 {bot_touches}회 · 상단 {top_touches}회",
-                    "ch_width_pct": ch_width_pct,
-                    "rsi": rsi,
-                    "entry": c_now,
-                    "sl": ref_sl,
-                    "sl_pct": sl_pct,
-                    "sl_roe": sl_roe,
-                    "tp": ref_tp,
-                    "tp_pct": tp_pct,
-                    "tp_roe": (tp_pct - ROUND_TRIP_FEE_PCT) * LEVERAGE,
-                    "rr": rr_ratio,
-                    "alloc_pct": alloc_pct,
-                    "score": score,
-                    "df": df_sub,
-                    "x1": x1,
-                    "y1": y1,
-                    "x2": x2,
-                    "y2": y2,
-                    "slope": slope,
-                    "H": H_val,
-                    "mode": "asc",
-                }
-
-    return best_cand
-
-
 def detect_breakout_channel(coin, df, tf_label, candle_dt, last_close_ms):
-    """패턴 2: 하락 추세선 돌파 후 피보나치 평행채널(0.0선 / 1.0선) 지지 리테스트"""
+    """고점-고점 하락 추세선 돌파 후 등간격 피보나치 채널 지지 리테스트 전용 탐지"""
     df_sub = df.tail(LOOKBACK_BARS).reset_index(drop=True)
     n = len(df_sub)
     if n < 90:
@@ -535,42 +449,44 @@ def detect_breakout_channel(coin, df, tf_label, candle_dt, last_close_ms):
     if c_range <= 0:
         return None
     close_pos = (c_now - l_now) / c_range
-    if close_pos < 0.48 or c_now < o_now * 0.996:
+    if close_pos < 0.50 or c_now < o_now * 0.996:
         return None
 
-    swing = 4
+    swing = 3 if tf_label == "4H" else 4
     rolling_max = pd.Series(highs).rolling(window=swing * 2 + 1, center=True).max().values
-    swing_hi = np.where(highs == rolling_max)[0].tolist()
+    max_sw = n - 1 - swing
+    swing_hi = [i for i in np.where(highs == rolling_max)[0].tolist() if swing <= i <= max_sw]
 
-    early_hi = [i for i in swing_hi if swing <= i <= int(n * 0.50)]
+    early_hi = [i for i in swing_hi if i <= int(n * 0.50)]
     if not early_hi:
         return None
     x1 = max(early_hi, key=lambda i: highs[i])
-    y1 = highs[x1]
+    y1 = float(highs[x1])
 
+    min_gap = 12 if tf_label == "4H" else 16
     cand_x2 = []
     for i in swing_hi:
-        if i < x1 + 16 or i > n - 14 or highs[i] >= y1:
+        if i < x1 + min_gap or i > n - 12 or highs[i] >= y1:
             continue
         slope = (highs[i] - y1) / (i - x1)
         mid = np.arange(x1 + 1, i)
-        if np.all(highs[mid] <= (y1 + slope * (mid - x1)) * 1.012):
+        if np.all(highs[mid] <= (y1 + slope * (mid - x1)) * 1.015):
             cand_x2.append(i)
     if not cand_x2:
         return None
 
     x2 = max(cand_x2, key=lambda i: highs[i])
-    y2 = highs[x2]
+    y2 = float(highs[x2])
     slope = (y2 - y1) / (x2 - x1)
 
-    post = np.arange(x2 + 1, n - 6)
+    post = np.arange(x2 + 1, n - 5)
     if len(post) < 4:
         return None
-    brks = post[closes[post] > (y1 + slope * (post - x1)) * 1.006]
+    brks = post[closes[post] > (y1 + slope * (post - x1)) * 1.008]
     if len(brks) == 0:
         return None
 
-    post_sw = [i for i in swing_hi if brks[0] <= i <= n - 5]
+    post_sw = [i for i in swing_hi if brks[0] <= i <= n - 4]
     if not post_sw:
         return None
     heights = [highs[i] - (y1 + slope * (i - x1)) for i in post_sw]
@@ -583,73 +499,94 @@ def detect_breakout_channel(coin, df, tf_label, candle_dt, last_close_ms):
 
     x_now = n - 1
     l0_now = y1 + slope * (x_now - x1)
-    l1_now = l0_now + H_val
-    l2_now = l0_now + 2.0 * H_val
+    rec = np.arange(max(x3, n - 12), n - 1)
+    if len(rec) == 0:
+        return None
 
-    for lv, target_p, lv_name in [(0.0, l0_now, "0.0선(돌파추세선)"), (1.0, l1_now, "1.0선(채널상단지지)")]:
+    levels = [(0.0, "0.0선(돌파추세선)")]
+    if ALLOW_LEVEL_1_0:
+        levels.append((1.0, "1.0선(채널상단지지)"))
+
+    best_sig = None
+    best_score = -999.0
+
+    for lv, lv_name in levels:
+        target_p = l0_now + lv * H_val
+        if target_p <= 0:
+            continue
+
         dist_pct = (c_now - target_p) / target_p * 100.0
         if not (-TOUCH_TOL_NEAR_PCT <= dist_pct <= TOUCH_TOL_FAR_PCT):
             continue
-        if not (lows[-1] <= target_p * 1.0035 or lows[-2] <= (target_p - slope) * 1.0035):
+        if not (lows[-1] <= target_p * 1.005 or lows[-2] <= (target_p - slope) * 1.005):
+            continue
+        # 최근 캔들이 해당 지지선 위에서 눌려 내려온 정상 리테스트인지 확인
+        if not np.any(closes[rec] > ((y1 + slope * (rec - x1)) + lv * H_val) * 1.005):
             continue
 
         ref_sl = min(float(np.min(lows[-3:])) - 0.35 * atr, target_p - 1.1 * atr)
         sl_pct = (c_now - ref_sl) / c_now * 100.0
-        if not (0.7 <= sl_pct <= 4.5):
+        if not (0.9 <= sl_pct <= 5.0):
             continue
 
-        upper_target = l1_now if lv == 0.0 else l2_now
-        upside = (upper_target - c_now) / c_now * 100.0
-        if upside < sl_pct * 1.6:
+        tp1_p = target_p + TP1_CH_LEVEL * H_val
+        tp2_p = target_p + TP2_CH_LEVEL * H_val
+        tp1_pct = (tp1_p - c_now) / c_now * 100.0
+        tp2_pct = (tp2_p - c_now) / c_now * 100.0
+        if tp1_pct < sl_pct * 0.95 or tp2_pct < sl_pct * 1.60:
             continue
-
-        ref_tp = min(upper_target * 0.996, c_now * (1.0 + (sl_pct * 2.2) / 100.0))
-        tp_pct = (ref_tp - c_now) / c_now * 100.0
-        rr_ratio = tp_pct / sl_pct
 
         sl_roe = (sl_pct + ROUND_TRIP_FEE_PCT) * LEVERAGE
+        tp1_roe = (tp1_pct - ROUND_TRIP_FEE_PCT) * LEVERAGE
+        tp2_roe = (tp2_pct - ROUND_TRIP_FEE_PCT) * LEVERAGE
         alloc_pct = min(MAX_MARGIN_ALLOC_PCT, (RISK_PER_TRADE_PCT / sl_roe) * 100.0)
+        rr_ratio = tp2_pct / sl_pct
 
         score = (
             3.2
-            + (0.8 if lv == 0.0 else 0.4)
-            + (0.8 if tf_label == "4H" else 0.0)
+            + (0.8 if lv == 0.0 else 0.3)
+            + (0.9 if tf_label == "4H" else 0.0)
             + (0.4 if coin["is_top30"] else 0.0)
-            - abs(dist_pct) * 1.5
+            + min(rr_ratio, 4.0) * 0.35
+            - abs(dist_pct) * 1.4
         )
-        return {
-            "id": f"{coin['symbol']}_{tf_label}_{last_close_ms}",
-            "symbol": coin["symbol"],
-            "rank": coin["rank"],
-            "tf": tf_label,
-            "candle_time": candle_dt,
-            "candle_close_ms": last_close_ms,
-            "pattern": f"피보나치 채널 {lv_name}",
-            "touches": "돌파 후 리테스트 확인",
-            "ch_width_pct": ch_width_pct,
-            "rsi": rsi,
-            "entry": c_now,
-            "sl": ref_sl,
-            "sl_pct": sl_pct,
-            "sl_roe": sl_roe,
-            "tp": ref_tp,
-            "tp_pct": tp_pct,
-            "tp_roe": (tp_pct - ROUND_TRIP_FEE_PCT) * LEVERAGE,
-            "rr": rr_ratio,
-            "alloc_pct": alloc_pct,
-            "score": score,
-            "df": df_sub,
-            "x1": x1,
-            "y1": y1,
-            "x2": x2,
-            "y2": y2,
-            "x3": x3,
-            "slope": slope,
-            "H": H_val,
-            "mode": "brk",
-        }
+        if score > best_score:
+            best_score = score
+            best_sig = {
+                "id": f"{coin['symbol']}_{tf_label}_{last_close_ms}",
+                "symbol": coin["symbol"],
+                "rank": coin["rank"],
+                "tf": tf_label,
+                "level": lv,
+                "candle_time": candle_dt,
+                "candle_close_ms": last_close_ms,
+                "pattern": f"피보나치 돌파채널 {lv_name}",
+                "ch_width_pct": ch_width_pct,
+                "rsi": rsi,
+                "entry": c_now,
+                "sl": ref_sl,
+                "sl_pct": sl_pct,
+                "sl_roe": sl_roe,
+                "tp1": tp1_p,
+                "tp1_pct": tp1_pct,
+                "tp1_roe": tp1_roe,
+                "tp2": tp2_p,
+                "tp2_pct": tp2_pct,
+                "tp2_roe": tp2_roe,
+                "rr": rr_ratio,
+                "alloc_pct": alloc_pct,
+                "score": score,
+                "df": df_sub,
+                "x1": x1,
+                "y1": y1,
+                "x2": x2,
+                "y2": y2,
+                "x3": x3,
+                "slope": slope,
+                "H": H_val,
+            }
 
-    return None
+    return best_sig
 
 
 def make_channel_chart(sig):
@@ -690,31 +627,34 @@ def make_channel_chart(sig):
     line_0 = sig["y1"] + sig["slope"] * (ch_xs - x1)
     line_05 = line_0 + 0.5 * sig["H"]
     line_1 = line_0 + sig["H"]
+    line_2 = line_0 + 2.0 * sig["H"]
 
-    ax.plot(ch_xs, line_0, color="#1e88e5", linewidth=1.6, label="Channel 0.0")
+    ax.plot(ch_xs, line_0, color="#1e88e5", linewidth=1.7, label="Channel 0.0")
     ax.plot(ch_xs, line_05, color="#5e35b1", linestyle=":", linewidth=1.2, label="Channel 0.5")
     ax.plot(ch_xs, line_1, color="#1e88e5", linestyle="--", linewidth=1.4, label="Channel 1.0")
+    ax.plot(ch_xs, line_2, color="#8e24aa", linestyle="-.", linewidth=1.1, alpha=0.75, label="Channel 2.0")
     ax.fill_between(ch_xs, line_0, line_1, color="#1e88e5", alpha=0.07)
 
-    if sig["mode"] == "brk":
-        line_2 = line_0 + 2.0 * sig["H"]
-        ax.plot(ch_xs, line_2, color="#8e24aa", linestyle="-.", linewidth=1.1, alpha=0.75, label="Channel 2.0")
-        ax.scatter([sig["x1"], sig["x2"], sig["x3"]], [sig["y1"], sig["y2"], highs[sig["x3"]]], color="#1565c0", s=38, zorder=5)
-    else:
-        ax.scatter([sig["x1"], sig["x2"]], [sig["y1"], sig["y2"]], color="#1565c0", s=42, zorder=5)
+    ax.scatter(
+        [sig["x1"], sig["x2"], sig["x3"]],
+        [sig["y1"], sig["y2"], highs[sig["x3"]]],
+        color="#1565c0",
+        s=42,
+        zorder=5
+    )
 
     ax.axhline(sig["entry"], color="#2e7d32", linestyle="-.", linewidth=1.1, label=f"Entry {fmt_price(sig['entry'])}")
     ax.axhline(sig["sl"], color="#d32f2f", linestyle="--", linewidth=1.1, label=f"Ref SL {fmt_price(sig['sl'])}")
-    ax.axhline(sig["tp"], color="#00897b", linestyle="--", linewidth=1.1, label=f"Ref TP {fmt_price(sig['tp'])}")
+    ax.axhline(sig["tp1"], color="#00acc1", linestyle="--", linewidth=1.1, label=f"TP1(0.5) {fmt_price(sig['tp1'])}")
+    ax.axhline(sig["tp2"], color="#00897b", linestyle="--", linewidth=1.1, label=f"TP2(0.88) {fmt_price(sig['tp2'])}")
     ax.scatter([n - 1], [sig["entry"]], color="#00c853", s=85, zorder=6)
 
-    mode_tag = "Asc Parallel Channel" if sig["mode"] == "asc" else "Fib Breakout Channel"
     ax.set_title(
-        f"[SUB SCANNER] {sig['symbol']} ({sig['tf']} · {mode_tag}) | {sig['candle_time']} KST | RR {sig['rr']:.1f}:1"
+        f"[SUB SCANNER] {sig['symbol']} ({sig['tf']} · Fib Breakout {sig['level']:.1f}) | {sig['candle_time']} KST | TP2 RR {sig['rr']:.1f}:1"
     )
     ax.set_ylabel("Price (USDT)")
     ax.grid(True, alpha=0.22)
-    ax.legend(loc="upper left", fontsize=7.8, ncol=3)
+    ax.legend(loc="upper left", fontsize=7.6, ncol=3)
 
     buf = io.BytesIO()
     plt.savefig(buf, format="png", dpi=130, bbox_inches="tight")
@@ -736,7 +676,7 @@ def main():
     open_syms = {p["symbol"] for p in log_data.get("open", [])}
     seen_ids = set(log_data.get("closed_recent_ids", [])) | {p["id"] for p in log_data.get("open", [])}
 
-    # 2. 신규 평행채널 후보 스캔
+    # 2. 신규 돌파 피보나치 채널 후보 스캔
     coins = get_top_matched_symbols(MAX_COINS)
     fetch_args = [(c, now_ms) for c in coins if c["symbol"] not in open_syms]
 
@@ -764,17 +704,14 @@ def main():
                 continue
 
             candle_dt = datetime.fromtimestamp(last_close_ms / 1000.0, tz=KST).strftime("%m/%d %H:%M")
-            s1 = detect_ascending_channel(c, df_tf, tf_label, candle_dt, last_close_ms)
-            s2 = detect_breakout_channel(c, df_tf, tf_label, candle_dt, last_close_ms)
-
-            for s in (s1, s2):
-                if s is not None and (best_for_coin is None or s["score"] > best_for_coin["score"]):
-                    best_for_coin = s
+            sig = detect_breakout_channel(c, df_tf, tf_label, candle_dt, last_close_ms)
+            if sig is not None and (best_for_coin is None or sig["score"] > best_for_coin["score"]):
+                best_for_coin = sig
 
         if best_for_coin is not None:
             candidates.append(best_for_coin)
 
-    print(f"[Sub Scanner Complete] Open tracked: {len(log_data['open'])}, New candidates: {len(candidates)}")
+    print(f"[Sub Scanner Complete] Open tracked: {len(log_data['open'])}, New breakout candidates: {len(candidates)}")
 
     if candidates:
         candidates.sort(key=lambda x: x["score"], reverse=True)
@@ -783,14 +720,15 @@ def main():
             caption = (
                 f"📐 <b>[보조·채널스캐너] {sig['symbol']}</b> (업비트 {sig['rank']}위 · <code>{sig['tf']}</code>)\n"
                 f"• 마감 시각: <code>{sig['candle_time']}</code> KST\n"
-                f"• 포착 구조: <b>{sig['pattern']}</b> ({sig['touches']})\n"
+                f"• 포착 구조: <b>{sig['pattern']}</b> (돌파 후 리테스트)\n"
                 f"• 채널 폭 / RSI: 폭 <b>{sig['ch_width_pct']:.1f}%</b> · RSI(14) <b>{sig['rsi']:.1f}</b>\n"
                 f"• 보조 권장 비중: <b>10배 격리 · 총시드의 {sig['alloc_pct']:.1f}%</b> (손절 시 -{RISK_PER_TRADE_PCT:.1f}%)\n\n"
-                f"🎯 <b>[시각 확인 후 진입 참고가]</b>\n"
+                f"🎯 <b>[시각 확인 후 분할익절 참고가]</b>\n"
                 f"• 현재가(진입 참고): <code>{fmt_price(sig['entry'])}</code>\n"
                 f"• 참고 손절(SL): <code>{fmt_price(sig['sl'])}</code> (-{sig['sl_pct']:.2f}% / ROE -{sig['sl_roe']:.1f}%)\n"
-                f"• 참고 목표(TP): <code>{fmt_price(sig['tp'])}</code> (+{sig['tp_pct']:.2f}% / ROE +{sig['tp_roe']:.1f}% · <b>손익비 {sig['rr']:.1f}:1</b>)\n"
-                f"⏱️ <i>가상 결과 자동 추적: TP/SL 도달 시 즉시 · 미도달 시 {expire_h}시간 뒤 정산</i>"
+                f"• <b>1차 익절(TP1 · 0.5선 50%):</b> <code>{fmt_price(sig['tp1'])}</code> (+{sig['tp1_pct']:.2f}% / ROE +{sig['tp1_roe']:.1f}% · 도달 시 본절 이동)\n"
+                f"• <b>2차 익절(TP2 · 0.88선 50%):</b> <code>{fmt_price(sig['tp2'])}</code> (+{sig['tp2_pct']:.2f}% / ROE +{sig['tp2_roe']:.1f}% · <b>손익비 {sig['rr']:.1f}:1</b>)\n"
+                f"⏱️ <i>가상 추적(안 C): TP/SL 도달 시 즉시 · 미도달 시 {expire_h}시간 뒤 정산</i>"
             )
             chart_buf = make_channel_chart(sig)
             send_telegram_photo(chart_buf, caption)
@@ -805,7 +743,8 @@ def main():
                 "entry_time_str": sig["candle_time"],
                 "entry": round(sig["entry"], 8),
                 "sl": round(sig["sl"], 8),
-                "tp": round(sig["tp"], 8),
+                "tp1": round(sig["tp1"], 8),
+                "tp2": round(sig["tp2"], 8),
                 "alloc_pct": round(sig["alloc_pct"], 2),
                 "leverage": LEVERAGE,
                 "expire_hours": expire_h,
