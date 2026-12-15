@@ -1,5 +1,22 @@
 {
-  "open": [],
+  "open": [
+    {
+      "id": "ATOMUSDT_1H_1797375599999",
+      "symbol": "ATOMUSDT",
+      "rank": 91,
+      "tf": "1H",
+      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
+      "candle_close_ms": 1797375599999,
+      "entry_time_str": "12/16 07:59",
+      "entry": 0.932,
+      "sl": 0.91492085,
+      "tp1": 0.9514,
+      "tp2": 0.970856,
+      "alloc_pct": 2.61,
+      "leverage": 10,
+      "expire_hours": 6
+    }
+  ],
   "stats": {
     "total": 10,
     "wins": 3,
