@@ -1,22 +1,6 @@
 {
   "open": [
     {
-      "id": "PEPEUSDT_1H_1797296399999",
-      "symbol": "PEPEUSDT",
-      "rank": 42,
-      "tf": "1H",
-      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
-      "candle_close_ms": 1797296399999,
-      "entry_time_str": "12/15 09:59",
-      "entry": 3.51e-06,
-      "sl": 3.43e-06,
-      "tp1": 3.59e-06,
-      "tp2": 3.66e-06,
-      "alloc_pct": 2.19,
-      "leverage": 10,
-      "expire_hours": 6
-    },
-    {
       "id": "PENGUUSDT_1H_1797303599999",
       "symbol": "PENGUUSDT",
       "rank": 45,
@@ -47,21 +31,54 @@
       "alloc_pct": 2.99,
       "leverage": 10,
       "expire_hours": 6
+    },
+    {
+      "id": "GMTUSDT_1H_1797310799999",
+      "symbol": "GMTUSDT",
+      "rank": 41,
+      "tf": "1H",
+      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
+      "candle_close_ms": 1797310799999,
+      "entry_time_str": "12/15 13:59",
+      "entry": 0.00413,
+      "sl": 0.00401655,
+      "tp1": 0.00436841,
+      "tp2": 0.00455271,
+      "alloc_pct": 1.77,
+      "leverage": 10,
+      "expire_hours": 6
+    },
+    {
+      "id": "VANAUSDT_1H_1797310799999",
+      "symbol": "VANAUSDT",
+      "rank": 82,
+      "tf": "1H",
+      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
+      "candle_close_ms": 1797310799999,
+      "entry_time_str": "12/15 13:59",
+      "entry": 0.609,
+      "sl": 0.59957865,
+      "tp1": 0.6388913,
+      "tp2": 0.66058435,
+      "alloc_pct": 3.07,
+      "leverage": 10,
+      "expire_hours": 6
     }
   ],
   "stats": {
-    "total": 4,
+    "total": 5,
     "wins": 1,
-    "losses": 3,
+    "losses": 4,
     "tp_hits": 0,
-    "sl_hits": 2,
+    "sl_hits": 3,
     "expired": 2,
-    "sum_roe": -17.68
+    "sum_roe": -41.27
   },
   "closed_recent_ids": [
     "SAHARAUSDT_1H_1797137999999",
     "MEUSDT_1H_1797137999999",
     "MTLUSDT_1H_1797181199999",
-    "MTLUSDT_1H_1797202799999"
+    "MTLUSDT_1H_1797202799999",
+    "PEPEUSDT_1H_1797296399999"
   ]
 }
