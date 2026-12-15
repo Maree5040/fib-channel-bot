@@ -1,30 +1,13 @@
 {
-  "open": [
-    {
-      "id": "VANAUSDT_1H_1797346799999",
-      "symbol": "VANAUSDT",
-      "rank": 99,
-      "tf": "1H",
-      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
-      "candle_close_ms": 1797346799999,
-      "entry_time_str": "12/15 23:59",
-      "entry": 0.608,
-      "sl": 0.59827645,
-      "tp1": 0.63715217,
-      "tp2": 0.65884522,
-      "alloc_pct": 2.98,
-      "leverage": 10,
-      "expire_hours": 6
-    }
-  ],
+  "open": [],
   "stats": {
-    "total": 9,
+    "total": 10,
     "wins": 3,
-    "losses": 6,
+    "losses": 7,
     "tp_hits": 0,
-    "sl_hits": 4,
+    "sl_hits": 5,
     "expired": 5,
-    "sum_roe": -47.48
+    "sum_roe": -64.27
   },
   "closed_recent_ids": [
     "SAHARAUSDT_1H_1797137999999",
@@ -35,6 +18,7 @@
     "VANAUSDT_1H_1797310799999",
     "PENGUUSDT_1H_1797303599999",
     "PROVEUSDT_1H_1797303599999",
-    "GMTUSDT_1H_1797310799999"
+    "GMTUSDT_1H_1797310799999",
+    "VANAUSDT_1H_1797346799999"
   ]
 }
