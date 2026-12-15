@@ -1,38 +1,6 @@
 {
   "open": [
     {
-      "id": "PENGUUSDT_1H_1797303599999",
-      "symbol": "PENGUUSDT",
-      "rank": 45,
-      "tf": "1H",
-      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
-      "candle_close_ms": 1797303599999,
-      "entry_time_str": "12/15 11:59",
-      "entry": 0.002959,
-      "sl": 0.00291311,
-      "tp1": 0.00308026,
-      "tp2": 0.00316842,
-      "alloc_pct": 3.07,
-      "leverage": 10,
-      "expire_hours": 6
-    },
-    {
-      "id": "PROVEUSDT_1H_1797303599999",
-      "symbol": "PROVEUSDT",
-      "rank": 77,
-      "tf": "1H",
-      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
-      "candle_close_ms": 1797303599999,
-      "entry_time_str": "12/15 11:59",
-      "entry": 0.0925,
-      "sl": 0.09102723,
-      "tp1": 0.09488214,
-      "tp2": 0.09651343,
-      "alloc_pct": 2.99,
-      "leverage": 10,
-      "expire_hours": 6
-    },
-    {
       "id": "GMTUSDT_1H_1797310799999",
       "symbol": "GMTUSDT",
       "rank": 41,
@@ -50,13 +18,13 @@
     }
   ],
   "stats": {
-    "total": 6,
-    "wins": 1,
+    "total": 8,
+    "wins": 3,
     "losses": 5,
     "tp_hits": 0,
     "sl_hits": 4,
-    "expired": 2,
-    "sum_roe": -57.54
+    "expired": 4,
+    "sum_roe": -41.84
   },
   "closed_recent_ids": [
     "SAHARAUSDT_1H_1797137999999",
@@ -64,6 +32,8 @@
     "MTLUSDT_1H_1797181199999",
     "MTLUSDT_1H_1797202799999",
     "PEPEUSDT_1H_1797296399999",
-    "VANAUSDT_1H_1797310799999"
+    "VANAUSDT_1H_1797310799999",
+    "PENGUUSDT_1H_1797303599999",
+    "PROVEUSDT_1H_1797303599999"
   ]
 }
