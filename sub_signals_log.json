@@ -1,5 +1,22 @@
 {
-  "open": [],
+  "open": [
+    {
+      "id": "PEPEUSDT_1H_1797296399999",
+      "symbol": "PEPEUSDT",
+      "rank": 42,
+      "tf": "1H",
+      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
+      "candle_close_ms": 1797296399999,
+      "entry_time_str": "12/15 09:59",
+      "entry": 3.51e-06,
+      "sl": 3.43e-06,
+      "tp1": 3.59e-06,
+      "tp2": 3.66e-06,
+      "alloc_pct": 2.19,
+      "leverage": 10,
+      "expire_hours": 6
+    }
+  ],
   "stats": {
     "total": 4,
     "wins": 1,
