@@ -1,30 +1,13 @@
 {
-  "open": [
-    {
-      "id": "GMTUSDT_1H_1797310799999",
-      "symbol": "GMTUSDT",
-      "rank": 41,
-      "tf": "1H",
-      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
-      "candle_close_ms": 1797310799999,
-      "entry_time_str": "12/15 13:59",
-      "entry": 0.00413,
-      "sl": 0.00401655,
-      "tp1": 0.00436841,
-      "tp2": 0.00455271,
-      "alloc_pct": 1.77,
-      "leverage": 10,
-      "expire_hours": 6
-    }
-  ],
+  "open": [],
   "stats": {
-    "total": 8,
+    "total": 9,
     "wins": 3,
-    "losses": 5,
+    "losses": 6,
     "tp_hits": 0,
     "sl_hits": 4,
-    "expired": 4,
-    "sum_roe": -41.84
+    "expired": 5,
+    "sum_roe": -47.48
   },
   "closed_recent_ids": [
     "SAHARAUSDT_1H_1797137999999",
@@ -34,6 +17,7 @@
     "PEPEUSDT_1H_1797296399999",
     "VANAUSDT_1H_1797310799999",
     "PENGUUSDT_1H_1797303599999",
-    "PROVEUSDT_1H_1797303599999"
+    "PROVEUSDT_1H_1797303599999",
+    "GMTUSDT_1H_1797310799999"
   ]
 }
