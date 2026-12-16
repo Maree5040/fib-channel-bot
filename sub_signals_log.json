@@ -1,5 +1,22 @@
 {
-  "open": [],
+  "open": [
+    {
+      "id": "CELOUSDT_1H_1797458399999",
+      "symbol": "CELOUSDT",
+      "rank": 54,
+      "tf": "1H",
+      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
+      "candle_close_ms": 1797458399999,
+      "entry_time_str": "12/17 06:59",
+      "entry": 0.04596,
+      "sl": 0.04513622,
+      "tp1": 0.04680238,
+      "tp2": 0.04748819,
+      "alloc_pct": 2.67,
+      "leverage": 10,
+      "expire_hours": 6
+    }
+  ],
   "stats": {
     "total": 13,
     "wins": 4,
