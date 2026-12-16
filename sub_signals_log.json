@@ -1,22 +1,6 @@
 {
   "open": [
     {
-      "id": "ATOMUSDT_1H_1797375599999",
-      "symbol": "ATOMUSDT",
-      "rank": 91,
-      "tf": "1H",
-      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
-      "candle_close_ms": 1797375599999,
-      "entry_time_str": "12/16 07:59",
-      "entry": 0.932,
-      "sl": 0.91492085,
-      "tp1": 0.9514,
-      "tp2": 0.970856,
-      "alloc_pct": 2.61,
-      "leverage": 10,
-      "expire_hours": 6
-    },
-    {
       "id": "CHIPUSDT_1H_1797382799999",
       "symbol": "CHIPUSDT",
       "rank": 73,
@@ -50,13 +34,13 @@
     }
   ],
   "stats": {
-    "total": 10,
+    "total": 11,
     "wins": 3,
-    "losses": 7,
+    "losses": 8,
     "tp_hits": 0,
     "sl_hits": 5,
-    "expired": 5,
-    "sum_roe": -64.27
+    "expired": 6,
+    "sum_roe": -71.51
   },
   "closed_recent_ids": [
     "SAHARAUSDT_1H_1797137999999",
@@ -68,6 +52,7 @@
     "PENGUUSDT_1H_1797303599999",
     "PROVEUSDT_1H_1797303599999",
     "GMTUSDT_1H_1797310799999",
-    "VANAUSDT_1H_1797346799999"
+    "VANAUSDT_1H_1797346799999",
+    "ATOMUSDT_1H_1797375599999"
   ]
 }
