@@ -1,46 +1,13 @@
 {
-  "open": [
-    {
-      "id": "CHIPUSDT_1H_1797382799999",
-      "symbol": "CHIPUSDT",
-      "rank": 73,
-      "tf": "1H",
-      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
-      "candle_close_ms": 1797382799999,
-      "entry_time_str": "12/16 09:59",
-      "entry": 0.01656,
-      "sl": 0.01616028,
-      "tp1": 0.017608,
-      "tp2": 0.01834216,
-      "alloc_pct": 2.0,
-      "leverage": 10,
-      "expire_hours": 6
-    },
-    {
-      "id": "EULUSDT_1H_1797386399999",
-      "symbol": "EULUSDT",
-      "rank": 59,
-      "tf": "1H",
-      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
-      "candle_close_ms": 1797386399999,
-      "entry_time_str": "12/16 10:59",
-      "entry": 0.709,
-      "sl": 0.69804035,
-      "tp1": 0.80446875,
-      "tp2": 0.875125,
-      "alloc_pct": 3.08,
-      "leverage": 10,
-      "expire_hours": 6
-    }
-  ],
+  "open": [],
   "stats": {
-    "total": 11,
-    "wins": 3,
-    "losses": 8,
+    "total": 13,
+    "wins": 4,
+    "losses": 9,
     "tp_hits": 0,
     "sl_hits": 5,
-    "expired": 6,
-    "sum_roe": -71.51
+    "expired": 8,
+    "sum_roe": -74.32
   },
   "closed_recent_ids": [
     "SAHARAUSDT_1H_1797137999999",
@@ -53,6 +20,8 @@
     "PROVEUSDT_1H_1797303599999",
     "GMTUSDT_1H_1797310799999",
     "VANAUSDT_1H_1797346799999",
-    "ATOMUSDT_1H_1797375599999"
+    "ATOMUSDT_1H_1797375599999",
+    "CHIPUSDT_1H_1797382799999",
+    "EULUSDT_1H_1797386399999"
   ]
 }
