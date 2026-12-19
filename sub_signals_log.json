@@ -1,5 +1,22 @@
 {
-  "open": [],
+  "open": [
+    {
+      "id": "ANKRUSDT_1H_1797717599999",
+      "symbol": "ANKRUSDT",
+      "rank": 70,
+      "tf": "1H",
+      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
+      "candle_close_ms": 1797717599999,
+      "entry_time_str": "12/20 06:59",
+      "entry": 0.00258,
+      "sl": 0.00253457,
+      "tp1": 0.00262902,
+      "tp2": 0.00267983,
+      "alloc_pct": 2.72,
+      "leverage": 10,
+      "expire_hours": 6
+    }
+  ],
   "stats": {
     "total": 14,
     "wins": 5,
