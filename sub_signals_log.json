@@ -1,30 +1,13 @@
 {
-  "open": [
-    {
-      "id": "ANKRUSDT_1H_1797717599999",
-      "symbol": "ANKRUSDT",
-      "rank": 70,
-      "tf": "1H",
-      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
-      "candle_close_ms": 1797717599999,
-      "entry_time_str": "12/20 06:59",
-      "entry": 0.00258,
-      "sl": 0.00253457,
-      "tp1": 0.00262902,
-      "tp2": 0.00267983,
-      "alloc_pct": 2.72,
-      "leverage": 10,
-      "expire_hours": 6
-    }
-  ],
+  "open": [],
   "stats": {
-    "total": 14,
+    "total": 15,
     "wins": 5,
-    "losses": 9,
+    "losses": 10,
     "tp_hits": 0,
-    "sl_hits": 5,
+    "sl_hits": 6,
     "expired": 9,
-    "sum_roe": -57.25
+    "sum_roe": -75.66
   },
   "closed_recent_ids": [
     "SAHARAUSDT_1H_1797137999999",
@@ -40,6 +23,7 @@
     "ATOMUSDT_1H_1797375599999",
     "CHIPUSDT_1H_1797382799999",
     "EULUSDT_1H_1797386399999",
-    "CELOUSDT_1H_1797458399999"
+    "CELOUSDT_1H_1797458399999",
+    "ANKRUSDT_1H_1797717599999"
   ]
 }
