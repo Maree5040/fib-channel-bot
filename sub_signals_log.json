@@ -1,30 +1,30 @@
 {
   "open": [
     {
-      "id": "CYBERUSDT_1H_1797789599999",
-      "symbol": "CYBERUSDT",
-      "rank": 60,
+      "id": "WLFIUSDT_1H_1797803999999",
+      "symbol": "WLFIUSDT",
+      "rank": 17,
       "tf": "1H",
       "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
-      "candle_close_ms": 1797789599999,
-      "entry_time_str": "12/21 02:59",
-      "entry": 0.156,
-      "sl": 0.15333094,
-      "tp1": 0.16153448,
-      "tp2": 0.16597655,
-      "alloc_pct": 2.79,
+      "candle_close_ms": 1797803999999,
+      "entry_time_str": "12/21 06:59",
+      "entry": 0.0068,
+      "sl": 0.00658725,
+      "tp1": 0.00715632,
+      "tp2": 0.00744712,
+      "alloc_pct": 1.56,
       "leverage": 10,
       "expire_hours": 6
     }
   ],
   "stats": {
-    "total": 15,
+    "total": 16,
     "wins": 5,
-    "losses": 10,
+    "losses": 11,
     "tp_hits": 0,
-    "sl_hits": 6,
+    "sl_hits": 7,
     "expired": 9,
-    "sum_roe": -75.66
+    "sum_roe": -93.57
   },
   "closed_recent_ids": [
     "SAHARAUSDT_1H_1797137999999",
@@ -41,6 +41,7 @@
     "CHIPUSDT_1H_1797382799999",
     "EULUSDT_1H_1797386399999",
     "CELOUSDT_1H_1797458399999",
-    "ANKRUSDT_1H_1797717599999"
+    "ANKRUSDT_1H_1797717599999",
+    "CYBERUSDT_1H_1797789599999"
   ]
 }
