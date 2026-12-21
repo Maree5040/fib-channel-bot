@@ -24,6 +24,40 @@ def send_telegram(msg: str):
         print(f"텔레그램 전송 오류: {e}")
 
 
+def find_select_frame(page):
+    for frame in page.frames:
+        try:
+            if frame.locator("select").count() > 0:
+                return frame
+        except Exception:
+            continue
+    return None
+
+
+def get_seoul_places(frame) -> list[tuple[str, str]]:
+    """'서울'이 포함된 모든 시험장 (이름, value) 목록을 추출합니다."""
+    places = []
+    for sel in frame.locator("select").all():
+        matched = []
+        for opt in sel.locator("option").all():
+            text = opt.inner_text().strip()
+            val = opt.get_attribute("value")
+            if val and "서울" in text:
+                matched.append((text, val))
+        if matched:
+            places = matched
+            break
+    return places
+
+
+def select_option_by_value(frame, target_val: str) -> bool:
+    for sel in frame.locator("select").all():
+        if sel.locator(f"option[value='{target_val}']").count() > 0:
+            sel.select_option(value=target_val)
+            return True
+    return False
+
+
 def select_by_keyword(frame, keywords: list[str], exact_first: list[str] | None = None) -> bool:
     selects = frame.locator("select").all()
 
@@ -35,7 +69,6 @@ def select_by_keyword(frame, keywords: list[str], exact_first: list[str] | None 
                     val = opt.get_attribute("value")
                     if val:
                         sel.select_option(value=val)
-                        print(f"선택 완료(정확일치): {text} (value={val})")
                         return True
 
     for sel in selects:
@@ -45,10 +78,7 @@ def select_by_keyword(frame, keywords: list[str], exact_first: list[str] | None 
                 val = opt.get_attribute("value")
                 if val:
                     sel.select_option(value=val)
-                    print(f"선택 완료: {text} (value={val})")
                     return True
-
-    print(f"선택 실패 (옵션 못 찾음): {keywords}")
     return False
 
 
@@ -70,7 +100,9 @@ def click_search_button(frame) -> bool:
             el.click()
             return True
 
-    img_btn = frame.locator("a:visible:has(img[alt*='조회']), a:visible:has(img[alt*='검색']), input[type='image']:visible")
+    img_btn = frame.locator(
+        "a:visible:has(img[alt*='조회']), a:visible:has(img[alt*='검색']), input[type='image']:visible"
+    )
     if img_btn.count() > 0:
         img_btn.first.click()
         return True
@@ -78,19 +110,9 @@ def click_search_button(frame) -> bool:
     return False
 
 
-def find_select_frame(page):
-    for frame in page.frames:
-        try:
-            if frame.locator("select").count() > 0:
-                return frame
-        except Exception:
-            continue
-    return None
-
-
 def check_once(send_status_report: bool = False):
     now = time.strftime("%H:%M:%S")
-    print(f"[{now}] 조회 시작...")
+    print(f"[{now}] 서울 전체 시험장 조회 시작...")
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
@@ -126,53 +148,70 @@ def check_once(send_status_report: bool = False):
             browser.close()
             return
 
-        # 2. 지역(서울) -> 종목(컴활 필기) -> 등급(1급) 선택
-        select_by_keyword(target_frame, ["서울"], exact_first=["서울", "서울특별시"])
-        page.wait_for_timeout(1000)
-
-        select_by_keyword(target_frame, ["컴퓨터활용능력", "필기"])
-        page.wait_for_timeout(1000)
-
-        select_by_keyword(target_frame, ["1급"], exact_first=["1급"])
-        page.wait_for_timeout(1000)
-
-        # 3. 실제 조회 버튼 클릭
-        if click_search_button(target_frame):
-            print("조회 버튼 클릭 완료")
-            page.wait_for_timeout(3000)
-        else:
-            print("조회 버튼을 찾지 못했습니다.")
-            if send_status_report:
-                send_telegram("⚠️ [테스트 실패] 조회 버튼을 찾지 못했습니다.")
+        # 2. 서울 시험장 전체 목록 수집
+        seoul_places = get_seoul_places(target_frame)
+        print(f"감지된 서울 시험장 개수: {len(seoul_places)}곳")
+        if not seoul_places:
+            print("서울 시험장 옵션을 찾지 못했습니다.")
             browser.close()
             return
 
-        # 4. 결과 테이블에서 27일 행 검사
-        rows = target_frame.locator("table tr").all()
         all_27_rows = []
         available_slots = []
 
-        for row in rows:
-            text = " ".join(row.inner_text().split())
-            if any(pat in text for pat in TARGET_DATE_PATTERNS):
-                print(f"27일 행 발견: {text}")
-                all_27_rows.append(text)
-                if "마감" not in text and "없습니다" not in text:
-                    available_slots.append(text)
+        # 3. 서울 시험장 하나씩 순회하며 조회
+        for place_name, place_val in seoul_places:
+            target_frame = find_select_frame(page)
+            if not target_frame:
+                continue
 
-        # 5. 알림 전송 분기
+            select_option_by_value(target_frame, place_val)
+            page.wait_for_timeout(400)
+
+            select_by_keyword(target_frame, ["컴퓨터활용능력", "필기"])
+            page.wait_for_timeout(400)
+
+            select_by_keyword(target_frame, ["1급"], exact_first=["1급"])
+            page.wait_for_timeout(400)
+
+            if not click_search_button(target_frame):
+                print(f"[{place_name}] 조회 버튼 클릭 실패")
+                continue
+
+            page.wait_for_timeout(1500)
+
+            # 조회 후 갱신된 프레임에서 결과 테이블 검사
+            target_frame = find_select_frame(page) or target_frame
+            rows = target_frame.locator("table tr").all()
+            found_27_here = False
+
+            for row in rows:
+                text = " ".join(row.inner_text().split())
+                if any(pat in text for pat in TARGET_DATE_PATTERNS):
+                    found_27_here = True
+                    entry = f"[{place_name}] {text}"
+                    all_27_rows.append(entry)
+                    print(f"27일 행 발견: {entry}")
+                    if "마감" not in text and "없습니다" not in text:
+                        available_slots.append(entry)
+
+            if not found_27_here:
+                print(f"[{place_name}] 27일 일정 없음/마감")
+
+        # 4. 알림 전송 분기
         if available_slots:
             details = "\n".join(f"- {slot}" for slot in available_slots)
             msg = f"🚨 [컴활 1급 필기 / 서울] 12월 27일 빈자리 발견!\n\n{details}\n\n👉 바로 접속: {HOME_URL}"
             send_telegram(msg)
             print("빈자리 알림 전송 완료!")
         else:
-            print("27일 빈자리 없음 (전부 마감 또는 미개설)")
+            print("서울 전체 27일 빈자리 없음 (전부 마감 또는 미개설)")
             if send_status_report:
                 summary = "\n".join(f"- {r}" for r in all_27_rows[:5]) if all_27_rows else "- (표시된 27일 일정 없음 / 전체 마감)"
                 msg = (
                     f"✅ [모니터링 정상 작동 확인]\n"
-                    f"현재 12월 27일(컴활 1급 필기 / 서울)은 빈자리가 없습니다(마감 상태).\n\n"
+                    f"서울 전체 시험장 {len(seoul_places)}곳 확인 완료!\n"
+                    f"현재 12월 27일(컴활 1급 필기)은 빈자리가 없습니다(마감 상태).\n\n"
                     f"조회된 내역:\n{summary}\n\n"
                     f"이후부터는 빈자리가 생길 때만 알림을 보내드립니다."
                 )
@@ -183,7 +222,6 @@ def check_once(send_status_report: bool = False):
 
 
 def main():
-    # 수동 실행(Run workflow) 시에는 1회만 조회 후 현재 상태를 텔레그램으로 보고하고 즉시 종료
     if IS_MANUAL_RUN:
         try:
             check_once(send_status_report=True)
@@ -192,7 +230,6 @@ def main():
             send_telegram(f"⚠️ [테스트 오류 발생]\n{e}")
         return
 
-    # 자동 스케줄 실행 시에는 3분 간격으로 2회 조회 (빈자리 있을 때만 알림)
     for i in range(2):
         try:
             check_once(send_status_report=False)
