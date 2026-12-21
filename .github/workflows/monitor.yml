@@ -26,5 +26,5 @@ jobs:
       - name: 빈자리 확인 (3분 간격 2회)
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
-          CHAT_ID: ${{ secrets.CHAT_ID }}
+          CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python check_seat.py
