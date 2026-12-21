@@ -10,7 +10,12 @@ IS_MANUAL_RUN = os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
 
 HOME_URL = "https://license.korcham.net/"
 TARGET_URL = "https://license.korcham.net/ex/dailyExamPlaceConf.do"
-TARGET_DATE_PATTERNS = ["2026-12-27", "2026.12.27", "12-27", "12.27", "12/27"]
+
+TARGET_DATES = {
+    "12월 27일": ["2026-12-27", "2026.12.27", "12-27", "12.27", "12/27", "12월 27일", "12월27일"],
+    "12월 28일": ["2026-12-28", "2026.12.28", "12-28", "12.28", "12/28", "12월 28일", "12월28일"],
+    "12월 29일": ["2026-12-29", "2026.12.29", "12-29", "12.29", "12/29", "12월 29일", "12월29일"],
+}
 
 
 def send_telegram(msg: str):
@@ -19,7 +24,9 @@ def send_telegram(msg: str):
         return
     url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
     try:
-        requests.post(url, json={"chat_id": CHAT_ID, "text": msg}, timeout=10)
+        resp = requests.post(url, json={"chat_id": CHAT_ID, "text": msg}, timeout=10)
+        if resp.status_code != 200:
+            print(f"텔레그램 응답 오류 ({resp.status_code}): {resp.text}")
     except Exception as e:
         print(f"텔레그램 전송 오류: {e}")
 
@@ -50,11 +57,12 @@ def get_seoul_places(frame) -> list[tuple[str, str]]:
     return places
 
 
-def select_option_by_value(frame, target_val: str) -> bool:
+def select_place(frame, target_name: str, target_val: str) -> bool:
     for sel in frame.locator("select").all():
-        if sel.locator(f"option[value='{target_val}']").count() > 0:
-            sel.select_option(value=target_val)
-            return True
+        for opt in sel.locator("option").all():
+            if opt.get_attribute("value") == target_val and opt.inner_text().strip() == target_name:
+                sel.select_option(value=target_val)
+                return True
     return False
 
 
@@ -112,7 +120,7 @@ def click_search_button(frame) -> bool:
 
 def check_once(send_status_report: bool = False):
     now = time.strftime("%H:%M:%S")
-    print(f"[{now}] 서울 전체 시험장 조회 시작...")
+    print(f"[{now}] 서울 전체 시험장 (12/27~29) 조회 시작...")
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
@@ -153,11 +161,14 @@ def check_once(send_status_report: bool = False):
         print(f"감지된 서울 시험장 개수: {len(seoul_places)}곳")
         if not seoul_places:
             print("서울 시험장 옵션을 찾지 못했습니다.")
+            if send_status_report:
+                send_telegram("⚠️ [테스트 실패] 서울 시험장 옵션을 찾지 못했습니다.")
             browser.close()
             return
 
-        all_27_rows = []
+        all_target_rows = []
         available_slots = []
+        seen_entries = set()
 
         # 3. 서울 시험장 하나씩 순회하며 조회
         for place_name, place_val in seoul_places:
@@ -165,7 +176,9 @@ def check_once(send_status_report: bool = False):
             if not target_frame:
                 continue
 
-            select_option_by_value(target_frame, place_val)
+            if not select_place(target_frame, place_name, place_val):
+                print(f"[{place_name}] 시험장 선택 실패")
+                continue
             page.wait_for_timeout(400)
 
             select_by_keyword(target_frame, ["컴퓨터활용능력", "필기"])
@@ -178,40 +191,57 @@ def check_once(send_status_report: bool = False):
                 print(f"[{place_name}] 조회 버튼 클릭 실패")
                 continue
 
-            page.wait_for_timeout(1500)
+            page.wait_for_timeout(1200)
 
             # 조회 후 갱신된 프레임에서 결과 테이블 검사
             target_frame = find_select_frame(page) or target_frame
             rows = target_frame.locator("table tr").all()
-            found_27_here = False
+            found_here = False
 
             for row in rows:
-                text = " ".join(row.inner_text().split())
-                if any(pat in text for pat in TARGET_DATE_PATTERNS):
-                    found_27_here = True
-                    entry = f"[{place_name}] {text}"
-                    all_27_rows.append(entry)
-                    print(f"27일 행 발견: {entry}")
-                    if "마감" not in text and "없습니다" not in text:
-                        available_slots.append(entry)
+                try:
+                    text = " ".join(row.inner_text().split())
+                except Exception:
+                    continue
 
-            if not found_27_here:
-                print(f"[{place_name}] 27일 일정 없음/마감")
+                for label, patterns in TARGET_DATES.items():
+                    if any(pat in text for pat in patterns):
+                        entry = f"[{label} | {place_name}] {text}"
+                        if entry in seen_entries:
+                            continue
+                        seen_entries.add(entry)
+                        found_here = True
+                        all_target_rows.append(entry)
+                        print(f"{label} 행 발견: {entry}")
+                        if "마감" not in text and "없습니다" not in text:
+                            available_slots.append(entry)
+
+            if not found_here:
+                print(f"[{place_name}] 27~29일 일정 없음/마감")
 
         # 4. 알림 전송 분기
         if available_slots:
-            details = "\n".join(f"- {slot}" for slot in available_slots)
-            msg = f"🚨 [컴활 1급 필기 / 서울] 12월 27일 빈자리 발견!\n\n{details}\n\n👉 바로 접속: {HOME_URL}"
+            details = "\n".join(f"- {slot}" for slot in available_slots[:15])
+            extra = f"\n...외 {len(available_slots) - 15}건" if len(available_slots) > 15 else ""
+            msg = (
+                f"🚨 [컴활 1급 필기 / 서울] 12/27~29 빈자리 발견!\n\n"
+                f"{details}{extra}\n\n"
+                f"👉 바로 접속: {HOME_URL}"
+            )
             send_telegram(msg)
             print("빈자리 알림 전송 완료!")
         else:
-            print("서울 전체 27일 빈자리 없음 (전부 마감 또는 미개설)")
+            print("서울 전체 27~29일 빈자리 없음 (전부 마감 또는 미개설)")
             if send_status_report:
-                summary = "\n".join(f"- {r}" for r in all_27_rows[:5]) if all_27_rows else "- (표시된 27일 일정 없음 / 전체 마감)"
+                summary = (
+                    "\n".join(f"- {r}" for r in all_target_rows[:8])
+                    if all_target_rows
+                    else "- (표시된 27~29일 일정 없음 / 전체 마감)"
+                )
                 msg = (
                     f"✅ [모니터링 정상 작동 확인]\n"
-                    f"서울 전체 시험장 {len(seoul_places)}곳 확인 완료!\n"
-                    f"현재 12월 27일(컴활 1급 필기)은 빈자리가 없습니다(마감 상태).\n\n"
+                    f"서울 전체 시험장 {len(seoul_places)}곳 확인 완료 (대상: 12월 27일·28일·29일)\n"
+                    f"현재 3일 모두 빈자리가 없습니다(마감 상태).\n\n"
                     f"조회된 내역:\n{summary}\n\n"
                     f"이후부터는 빈자리가 생길 때만 알림을 보내드립니다."
                 )
@@ -230,13 +260,18 @@ def main():
             send_telegram(f"⚠️ [테스트 오류 발생]\n{e}")
         return
 
+    # 6분 cron 안에서 조회 소요 시간을 감안해 약 3분 간격으로 2회 실행
     for i in range(2):
+        start = time.time()
         try:
             check_once(send_status_report=False)
         except Exception as e:
             print(f"실행 중 오류 발생: {e}")
         if i == 0:
-            time.sleep(180)
+            elapsed = time.time() - start
+            wait_sec = max(0, 180 - elapsed)
+            if wait_sec > 0:
+                time.sleep(wait_sec)
 
 
 if __name__ == "__main__":
