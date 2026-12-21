@@ -7,7 +7,7 @@ from playwright.sync_api import sync_playwright
 TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN")
 CHAT_ID = os.environ.get("CHAT_ID")
 
-MAIN_URL = "https://license.korcham.net/indexmain.jsp"
+HOME_URL = "https://license.korcham.net/"
 TARGET_URL = "https://license.korcham.net/ex/dailyExamPlaceConf.do"
 TARGET_DATE_PATTERNS = ["2026-12-27", "2026.12.27", "12-27", "12.27", "12/27"]
 
@@ -39,6 +39,17 @@ def select_by_keyword(frame, keywords: list[str]) -> bool:
     return False
 
 
+def find_select_frame(page):
+    """메인 페이지와 모든 하위 frame 중에서 <select>가 있는 프레임을 반환합니다."""
+    for frame in page.frames:
+        try:
+            if frame.locator("select").count() > 0:
+                return frame
+        except Exception:
+            continue
+    return None
+
+
 def check_once():
     now = time.strftime("%H:%M:%S")
     print(f"[{now}] 조회 시작...")
@@ -52,50 +63,56 @@ def check_once():
         )
         page = context.new_page()
 
-        # 1. 메인 페이지로 세션 확보 후 시험장정보조회로 직행
-        page.goto(MAIN_URL, wait_until="domcontentloaded", timeout=60000)
-        page.wait_for_timeout(1000)
-        page.goto(TARGET_URL, referer=MAIN_URL, wait_until="domcontentloaded", timeout=60000)
+        # 1. 메인 페이지 접속 (프레임셋 로드)
+        page.goto(HOME_URL, wait_until="domcontentloaded", timeout=60000)
         page.wait_for_timeout(2000)
 
-        print(f"현재 URL: {page.url}")
-        print(f"페이지 제목: {page.title()}")
+        # 2. 하위 프레임이 있다면 그 프레임 안에서 시험장정보조회로 이동
+        content_frame = None
+        for f in page.frames:
+            if f != page.main_frame and f.url and f.url != "about:blank":
+                content_frame = f
+                break
 
-        # 2. 드롭다운 확인
-        selects = page.locator("select").all()
-        print(f"감지된 드롭다운 개수: {len(selects)}")
+        if content_frame:
+            print(f"프레임 감지됨: {content_frame.url} -> 시험장정보조회로 이동")
+            content_frame.goto(TARGET_URL, wait_until="domcontentloaded", timeout=60000)
+        else:
+            page.goto(TARGET_URL, wait_until="domcontentloaded", timeout=60000)
 
-        if len(selects) == 0:
-            body_text = " ".join(page.locator("body").inner_text().split())[:400]
-            print(f"[진단] 드롭다운 없음. 본문: {body_text}")
+        page.wait_for_timeout(2500)
+
+        # 3. <select>가 들어있는 실제 프레임 찾기
+        target_frame = find_select_frame(page)
+
+        if not target_frame:
+            print(f"[진단] 드롭다운 못 찾음. 현재 프레임 목록: {[f.url for f in page.frames]}")
+            print(f"[진단] HTML 일부: {page.content()[:300]}")
             browser.close()
             return
 
-        # 3. 페이지 실제 순서대로 선택: 종목 -> 등급 -> 시도(서울)
-        select_by_keyword(page, ["컴퓨터활용능력", "필기"])
-        page.wait_for_timeout(1200)
+        print(f"드롭다운 프레임 확보: {target_frame.url} (개수: {target_frame.locator('select').count()})")
 
-        select_by_keyword(page, ["1급"])
-        page.wait_for_timeout(1200)
+        # 4. 지역/시도(서울) -> 종목(컴퓨터활용능력 필기) -> 등급(1급) 순차 선택
+        select_by_keyword(target_frame, ["서울"])
+        page.wait_for_timeout(1000)
 
-        select_by_keyword(page, ["서울"])
-        page.wait_for_timeout(1200)
+        select_by_keyword(target_frame, ["컴퓨터활용능력", "필기"])
+        page.wait_for_timeout(1000)
 
-        # 4. [조회하기] 버튼 클릭
-        search_btn = page.locator("a, button, input[type='button'], input[type='submit']").filter(
+        select_by_keyword(target_frame, ["1급"])
+        page.wait_for_timeout(1000)
+
+        # 5. [조회하기] 버튼 클릭
+        search_btn = target_frame.locator("a, button, input[type='button'], input[type='submit']").filter(
             has_text=re.compile(r"조회")
         ).first
-        if search_btn.count() > 0:
-            search_btn.click()
-            page.wait_for_timeout(3000)
-            print("조회 버튼 클릭 완료")
-        else:
-            print("[진단] 조회 버튼을 찾지 못했습니다.")
-            browser.close()
-            return
+        search_btn.click()
+        page.wait_for_timeout(3000)
+        print("조회 버튼 클릭 완료")
 
-        # 5. 결과 테이블에서 27일 행 검사
-        rows = page.locator("table tr").all()
+        # 6. 결과 테이블에서 27일 행 검사
+        rows = target_frame.locator("table tr").all()
         available_slots = []
 
         for row in rows:
@@ -107,7 +124,7 @@ def check_once():
 
         if available_slots:
             details = "\n".join(f"- {slot}" for slot in available_slots)
-            msg = f"🚨 [컴활 1급 필기 / 서울] 12월 27일 빈자리 발견!\n\n{details}\n\n👉 바로 접속: {TARGET_URL}"
+            msg = f"🚨 [컴활 1급 필기 / 서울] 12월 27일 빈자리 발견!\n\n{details}\n\n👉 바로 접속: {HOME_URL}"
             send_telegram(msg)
             print("알림 전송 완료!")
         else:
