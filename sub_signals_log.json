@@ -1,30 +1,13 @@
 {
-  "open": [
-    {
-      "id": "WCTUSDT_1H_1797843599999",
-      "symbol": "WCTUSDT",
-      "rank": 94,
-      "tf": "1H",
-      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
-      "candle_close_ms": 1797843599999,
-      "entry_time_str": "12/21 17:59",
-      "entry": 0.02183,
-      "sl": 0.02143681,
-      "tp1": 0.02252632,
-      "tp2": 0.02310672,
-      "alloc_pct": 2.66,
-      "leverage": 10,
-      "expire_hours": 6
-    }
-  ],
+  "open": [],
   "stats": {
-    "total": 19,
+    "total": 20,
     "wins": 5,
-    "losses": 14,
+    "losses": 15,
     "tp_hits": 0,
-    "sl_hits": 9,
+    "sl_hits": 10,
     "expired": 10,
-    "sum_roe": -151.8
+    "sum_roe": -170.61
   },
   "closed_recent_ids": [
     "SAHARAUSDT_1H_1797137999999",
@@ -45,6 +28,7 @@
     "CYBERUSDT_1H_1797789599999",
     "WLFIUSDT_1H_1797803999999",
     "KITEUSDT_1H_1797829199999",
-    "JTOUSDT_1H_1797829199999"
+    "JTOUSDT_1H_1797829199999",
+    "WCTUSDT_1H_1797843599999"
   ]
 }
