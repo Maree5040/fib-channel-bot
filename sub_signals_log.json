@@ -1,30 +1,46 @@
 {
   "open": [
     {
-      "id": "WLFIUSDT_1H_1797803999999",
-      "symbol": "WLFIUSDT",
-      "rank": 17,
+      "id": "KITEUSDT_1H_1797829199999",
+      "symbol": "KITEUSDT",
+      "rank": 58,
       "tf": "1H",
       "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
-      "candle_close_ms": 1797803999999,
-      "entry_time_str": "12/21 06:59",
-      "entry": 0.0068,
-      "sl": 0.00658725,
-      "tp1": 0.00715632,
-      "tp2": 0.00744712,
-      "alloc_pct": 1.56,
+      "candle_close_ms": 1797829199999,
+      "entry_time_str": "12/21 13:59",
+      "entry": 0.0623,
+      "sl": 0.06098683,
+      "tp1": 0.0644459,
+      "tp2": 0.06614157,
+      "alloc_pct": 2.29,
+      "leverage": 10,
+      "expire_hours": 6
+    },
+    {
+      "id": "JTOUSDT_1H_1797829199999",
+      "symbol": "JTOUSDT",
+      "rank": 45,
+      "tf": "1H",
+      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
+      "candle_close_ms": 1797829199999,
+      "entry_time_str": "12/21 13:59",
+      "entry": 0.1486,
+      "sl": 0.1456227,
+      "tp1": 0.15209,
+      "tp2": 0.15531392,
+      "alloc_pct": 2.4,
       "leverage": 10,
       "expire_hours": 6
     }
   ],
   "stats": {
-    "total": 16,
+    "total": 17,
     "wins": 5,
-    "losses": 11,
+    "losses": 12,
     "tp_hits": 0,
     "sl_hits": 7,
-    "expired": 9,
-    "sum_roe": -93.57
+    "expired": 10,
+    "sum_roe": -109.08
   },
   "closed_recent_ids": [
     "SAHARAUSDT_1H_1797137999999",
@@ -42,6 +58,7 @@
     "EULUSDT_1H_1797386399999",
     "CELOUSDT_1H_1797458399999",
     "ANKRUSDT_1H_1797717599999",
-    "CYBERUSDT_1H_1797789599999"
+    "CYBERUSDT_1H_1797789599999",
+    "WLFIUSDT_1H_1797803999999"
   ]
 }
