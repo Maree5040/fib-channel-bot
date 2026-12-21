@@ -7,8 +7,7 @@ from playwright.sync_api import sync_playwright
 TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN")
 CHAT_ID = os.environ.get("CHAT_ID")
 
-MAIN_URL = "https://license.korcham.net/indexmain.jsp"
-TARGET_URL = "https://license.korcham.net/ex/dailyExamPlaceConf.do"
+HOME_URL = "https://license.korcham.net/"
 TARGET_DATE_PATTERNS = ["2026-12-27", "2026.12.27", "12-27", "12.27", "12/27"]
 
 
@@ -48,19 +47,47 @@ def check_once():
         context = browser.new_context(
             user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
             locale="ko-KR",
+            viewport={"width": 1280, "height": 900},
         )
         page = context.new_page()
 
-        # 1. 메인 페이지 먼저 방문 (세션/쿠키 확보) 후 시험장정보조회 이동
-        page.goto(MAIN_URL, wait_until="domcontentloaded", timeout=60000)
-        page.wait_for_timeout(1500)
-        page.goto(TARGET_URL, wait_until="domcontentloaded", timeout=60000)
+        # 1. 홈페이지 접속
+        page.goto(HOME_URL, wait_until="domcontentloaded", timeout=60000)
+        page.wait_for_timeout(2000)
+
+        # 2. [개별접수] 클릭 (새 탭으로 열릴 경우 대비)
+        indiv_btn = page.get_by_text(re.compile(r"개별\s*접수")).first
+        if indiv_btn.count() > 0:
+            with context.expect_page(timeout=5000) as new_page_info:
+                try:
+                    indiv_btn.click()
+                except Exception:
+                    pass
+            try:
+                page = new_page_info.value
+                page.wait_for_load_state("domcontentloaded")
+            except Exception:
+                pass
+            page.wait_for_timeout(2000)
+            print(f"개별접수 이동 완료: {page.url}")
+
+        # 3. [접수안내] 마우스 올리기/클릭 -> [시험장정보조회] 클릭
+        info_menu = page.get_by_text(re.compile(r"접수\s*안내")).first
+        if info_menu.count() > 0:
+            info_menu.hover()
+            page.wait_for_timeout(800)
+            try:
+                info_menu.click()
+                page.wait_for_timeout(800)
+            except Exception:
+                pass
+
+        place_menu = page.get_by_text(re.compile(r"시험장\s*정보\s*조회")).first
+        place_menu.click(timeout=15000)
         page.wait_for_timeout(2500)
+        print(f"시험장정보조회 이동 완료: {page.url}")
 
-        print(f"현재 URL: {page.url}")
-        print(f"페이지 제목: {page.title()}")
-
-        # 2. iframe이 있는지 확인하고 select가 들어있는 프레임 찾기
+        # 4. iframe 확인 및 드롭다운 탐색
         target_frame = page.main_frame
         for frame in page.frames:
             if frame.locator("select").count() > 0:
@@ -68,16 +95,15 @@ def check_once():
                 break
 
         select_count = target_frame.locator("select").count()
-        print(f"감지된 드롭다운(select) 개수: {select_count}")
+        print(f"감지된 드롭다운 개수: {select_count}")
 
-        # 디버깅용: 드롭다운이 0개면 페이지 앞부분 텍스트 출력
         if select_count == 0:
             body_text = " ".join(page.locator("body").inner_text().split())[:300]
             print(f"[진단] 페이지 본문 일부: {body_text}")
             browser.close()
             return
 
-        # 3. 지역, 종목, 등급 순차 선택
+        # 5. 지역, 종목, 등급 선택
         select_by_keyword(target_frame, ["서울"])
         page.wait_for_timeout(1000)
 
@@ -87,14 +113,14 @@ def check_once():
         select_by_keyword(target_frame, ["1급"])
         page.wait_for_timeout(1000)
 
-        # 4. [조회하기] 버튼 클릭
+        # 6. [조회] 버튼 클릭
         search_btn = target_frame.locator("button, a, input[type='button'], input[type='submit']").filter(
             has_text=re.compile("조회")
         ).first
         search_btn.click()
         page.wait_for_timeout(3000)
 
-        # 5. 결과 테이블에서 27일 행 검사
+        # 7. 결과 테이블에서 27일 행 검사
         rows = target_frame.locator("table tr").all()
         available_slots = []
 
@@ -107,7 +133,7 @@ def check_once():
 
         if available_slots:
             details = "\n".join(f"- {slot}" for slot in available_slots)
-            msg = f"🚨 [컴활 1급 필기 / 서울] 12월 27일 빈자리 발견!\n\n{details}\n\n👉 바로 접속: {TARGET_URL}"
+            msg = f"🚨 [컴활 1급 필기 / 서울] 12월 27일 빈자리 발견!\n\n{details}\n\n👉 바로 접속: {page.url}"
             send_telegram(msg)
             print("알림 전송 완료!")
         else:
