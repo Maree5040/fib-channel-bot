@@ -35,6 +35,7 @@ def select_by_keyword(page, keywords: list[str]) -> bool:
                     sel.select_option(value=val)
                     print(f"선택 완료: {text}")
                     return True
+    print(f"선택 실패 (옵션 못 찾음): {keywords}")
     return False
 
 
@@ -44,28 +45,35 @@ def check_once():
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
-        page = browser.new_page()
-        page.goto(URL, wait_until="networkidle")
+        context = browser.new_context(
+            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            locale="ko-KR",
+        )
+        page = context.new_page()
 
-        # 1. 종목, 등급, 지역(시도) 순차 선택 (드롭다운 연동 대기 포함)
+        # 1. 페이지 접속 (로딩 조건 완화 + 타임아웃 60초)
+        page.goto(URL, wait_until="domcontentloaded", timeout=60000)
+        page.wait_for_timeout(3000)
+        print(f"접속 성공 - 페이지 제목: {page.title()}")
+
+        # 2. 지역, 종목, 등급 순차 선택
         select_by_keyword(page, ["서울"])
-        page.wait_for_timeout(1000)
+        page.wait_for_timeout(1500)
 
         select_by_keyword(page, ["컴퓨터활용능력", "필기"])
-        page.wait_for_timeout(1000)
+        page.wait_for_timeout(1500)
 
         select_by_keyword(page, ["1급"])
-        page.wait_for_timeout(1000)
+        page.wait_for_timeout(1500)
 
-        # 2. [조회하기] 버튼 클릭
+        # 3. [조회] 버튼 클릭
         search_btn = page.locator("button, a, input[type='button'], input[type='submit']").filter(
             has_text=re.compile("조회")
         ).first
         search_btn.click()
-        page.wait_for_load_state("networkidle")
-        page.wait_for_timeout(1500)
+        page.wait_for_timeout(3000)
 
-        # 3. 결과 테이블에서 27일 행 검사
+        # 4. 결과 테이블에서 27일 행 검사
         rows = page.locator("table tr").all()
         available_slots = []
 
