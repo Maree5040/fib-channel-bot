@@ -1,22 +1,6 @@
 {
   "open": [
     {
-      "id": "WLDUSDT_1H_1797969599999",
-      "symbol": "WLDUSDT",
-      "rank": 8,
-      "tf": "1H",
-      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
-      "candle_close_ms": 1797969599999,
-      "entry_time_str": "12/23 04:59",
-      "entry": 0.236,
-      "sl": 0.2294508,
-      "tp1": 0.25043529,
-      "tp2": 0.26152235,
-      "alloc_pct": 1.75,
-      "leverage": 10,
-      "expire_hours": 6
-    },
-    {
       "id": "HIVEUSDT_4H_1797969599999",
       "symbol": "HIVEUSDT",
       "rank": 95,
@@ -34,13 +18,13 @@
     }
   ],
   "stats": {
-    "total": 20,
-    "wins": 5,
+    "total": 21,
+    "wins": 6,
     "losses": 15,
     "tp_hits": 0,
     "sl_hits": 10,
-    "expired": 10,
-    "sum_roe": -170.61
+    "expired": 11,
+    "sum_roe": -119.43
   },
   "closed_recent_ids": [
     "SAHARAUSDT_1H_1797137999999",
@@ -62,6 +46,7 @@
     "WLFIUSDT_1H_1797803999999",
     "KITEUSDT_1H_1797829199999",
     "JTOUSDT_1H_1797829199999",
-    "WCTUSDT_1H_1797843599999"
+    "WCTUSDT_1H_1797843599999",
+    "WLDUSDT_1H_1797969599999"
   ]
 }
