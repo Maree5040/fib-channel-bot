@@ -1,30 +1,13 @@
 {
-  "open": [
-    {
-      "id": "PEPEUSDT_1H_1798009199999",
-      "symbol": "PEPEUSDT",
-      "rank": 41,
-      "tf": "1H",
-      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
-      "candle_close_ms": 1798009199999,
-      "entry_time_str": "12/23 15:59",
-      "entry": 3.86e-06,
-      "sl": 3.78e-06,
-      "tp1": 3.98e-06,
-      "tp2": 4.09e-06,
-      "alloc_pct": 2.33,
-      "leverage": 10,
-      "expire_hours": 6
-    }
-  ],
+  "open": [],
   "stats": {
-    "total": 22,
-    "wins": 7,
+    "total": 23,
+    "wins": 8,
     "losses": 15,
     "tp_hits": 0,
     "sl_hits": 10,
-    "expired": 12,
-    "sum_roe": -97.18
+    "expired": 13,
+    "sum_roe": -87.62
   },
   "closed_recent_ids": [
     "SAHARAUSDT_1H_1797137999999",
@@ -48,6 +31,7 @@
     "JTOUSDT_1H_1797829199999",
     "WCTUSDT_1H_1797843599999",
     "WLDUSDT_1H_1797969599999",
-    "HIVEUSDT_4H_1797969599999"
+    "HIVEUSDT_4H_1797969599999",
+    "PEPEUSDT_1H_1798009199999"
   ]
 }
