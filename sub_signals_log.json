@@ -1,5 +1,22 @@
 {
-  "open": [],
+  "open": [
+    {
+      "id": "POLUSDT_1H_1798142399999",
+      "symbol": "POLUSDT",
+      "rank": 79,
+      "tf": "1H",
+      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
+      "candle_close_ms": 1798142399999,
+      "entry_time_str": "12/25 04:59",
+      "entry": 0.05611,
+      "sl": 0.05548832,
+      "tp1": 0.05715,
+      "tp2": 0.0579252,
+      "alloc_pct": 4.21,
+      "leverage": 10,
+      "expire_hours": 6
+    }
+  ],
   "stats": {
     "total": 24,
     "wins": 8,
