@@ -1,30 +1,13 @@
 {
-  "open": [
-    {
-      "id": "KAITOUSDT_1H_1798063199999",
-      "symbol": "KAITOUSDT",
-      "rank": 32,
-      "tf": "1H",
-      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
-      "candle_close_ms": 1798063199999,
-      "entry_time_str": "12/24 06:59",
-      "entry": 0.1102,
-      "sl": 0.10730487,
-      "tp1": 0.114,
-      "tp2": 0.11740311,
-      "alloc_pct": 1.85,
-      "leverage": 10,
-      "expire_hours": 6
-    }
-  ],
+  "open": [],
   "stats": {
-    "total": 23,
+    "total": 24,
     "wins": 8,
-    "losses": 15,
+    "losses": 16,
     "tp_hits": 0,
     "sl_hits": 10,
-    "expired": 13,
-    "sum_roe": -87.62
+    "expired": 14,
+    "sum_roe": -102.94
   },
   "closed_recent_ids": [
     "SAHARAUSDT_1H_1797137999999",
@@ -49,6 +32,7 @@
     "WCTUSDT_1H_1797843599999",
     "WLDUSDT_1H_1797969599999",
     "HIVEUSDT_4H_1797969599999",
-    "PEPEUSDT_1H_1798009199999"
+    "PEPEUSDT_1H_1798009199999",
+    "KAITOUSDT_1H_1798063199999"
   ]
 }
