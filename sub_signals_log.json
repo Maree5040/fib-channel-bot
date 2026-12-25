@@ -1,22 +1,6 @@
 {
   "open": [
     {
-      "id": "POLYXUSDT_1H_1798207199999",
-      "symbol": "POLYXUSDT",
-      "rank": 32,
-      "tf": "1H",
-      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
-      "candle_close_ms": 1798207199999,
-      "entry_time_str": "12/25 22:59",
-      "entry": 0.02289,
-      "sl": 0.02254429,
-      "tp1": 0.0237875,
-      "tp2": 0.02449783,
-      "alloc_pct": 3.14,
-      "leverage": 10,
-      "expire_hours": 6
-    },
-    {
       "id": "FUSDT_1H_1798214399999",
       "symbol": "FUSDT",
       "rank": 69,
@@ -47,16 +31,48 @@
       "alloc_pct": 2.43,
       "leverage": 10,
       "expire_hours": 6
+    },
+    {
+      "id": "POLYXUSDT_1H_1798228799999",
+      "symbol": "POLYXUSDT",
+      "rank": 30,
+      "tf": "1H",
+      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
+      "candle_close_ms": 1798228799999,
+      "entry_time_str": "12/26 04:59",
+      "entry": 0.02275,
+      "sl": 0.02253858,
+      "tp1": 0.02377464,
+      "tp2": 0.02448497,
+      "alloc_pct": 4.95,
+      "leverage": 10,
+      "expire_hours": 6
+    },
+    {
+      "id": "ALGOUSDT_4H_1798228799999",
+      "symbol": "ALGOUSDT",
+      "rank": 33,
+      "tf": "4H",
+      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
+      "candle_close_ms": 1798228799999,
+      "entry_time_str": "12/26 04:59",
+      "entry": 0.1072,
+      "sl": 0.10403375,
+      "tp1": 0.11031429,
+      "tp2": 0.11233371,
+      "alloc_pct": 1.65,
+      "leverage": 10,
+      "expire_hours": 16
     }
   ],
   "stats": {
-    "total": 25,
+    "total": 26,
     "wins": 9,
-    "losses": 16,
+    "losses": 17,
     "tp_hits": 0,
     "sl_hits": 10,
-    "expired": 15,
-    "sum_roe": -81.37
+    "expired": 16,
+    "sum_roe": -88.29
   },
   "closed_recent_ids": [
     "SAHARAUSDT_1H_1797137999999",
@@ -83,6 +99,7 @@
     "HIVEUSDT_4H_1797969599999",
     "PEPEUSDT_1H_1798009199999",
     "KAITOUSDT_1H_1798063199999",
-    "POLUSDT_1H_1798142399999"
+    "POLUSDT_1H_1798142399999",
+    "POLYXUSDT_1H_1798207199999"
   ]
 }
