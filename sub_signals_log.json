@@ -1,22 +1,6 @@
 {
   "open": [
     {
-      "id": "FUSDT_1H_1798214399999",
-      "symbol": "FUSDT",
-      "rank": 69,
-      "tf": "1H",
-      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
-      "candle_close_ms": 1798214399999,
-      "entry_time_str": "12/26 00:59",
-      "entry": 0.001913,
-      "sl": 0.001883,
-      "tp1": 0.00194389,
-      "tp2": 0.00197558,
-      "alloc_pct": 3.03,
-      "leverage": 10,
-      "expire_hours": 6
-    },
-    {
       "id": "KITEUSDT_1H_1798221599999",
       "symbol": "KITEUSDT",
       "rank": 82,
@@ -66,13 +50,13 @@
     }
   ],
   "stats": {
-    "total": 26,
-    "wins": 9,
+    "total": 27,
+    "wins": 10,
     "losses": 17,
     "tp_hits": 0,
     "sl_hits": 10,
-    "expired": 16,
-    "sum_roe": -88.29
+    "expired": 17,
+    "sum_roe": -83.86
   },
   "closed_recent_ids": [
     "SAHARAUSDT_1H_1797137999999",
@@ -100,6 +84,7 @@
     "PEPEUSDT_1H_1798009199999",
     "KAITOUSDT_1H_1798063199999",
     "POLUSDT_1H_1798142399999",
-    "POLYXUSDT_1H_1798207199999"
+    "POLYXUSDT_1H_1798207199999",
+    "FUSDT_1H_1798214399999"
   ]
 }
