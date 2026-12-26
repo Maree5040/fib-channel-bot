@@ -1,22 +1,6 @@
 {
   "open": [
     {
-      "id": "POLYXUSDT_1H_1798228799999",
-      "symbol": "POLYXUSDT",
-      "rank": 30,
-      "tf": "1H",
-      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
-      "candle_close_ms": 1798228799999,
-      "entry_time_str": "12/26 04:59",
-      "entry": 0.02275,
-      "sl": 0.02253858,
-      "tp1": 0.02377464,
-      "tp2": 0.02448497,
-      "alloc_pct": 4.95,
-      "leverage": 10,
-      "expire_hours": 6
-    },
-    {
       "id": "ALGOUSDT_4H_1798228799999",
       "symbol": "ALGOUSDT",
       "rank": 33,
@@ -34,13 +18,13 @@
     }
   ],
   "stats": {
-    "total": 28,
-    "wins": 11,
+    "total": 29,
+    "wins": 12,
     "losses": 17,
     "tp_hits": 0,
     "sl_hits": 10,
-    "expired": 18,
-    "sum_roe": -63.35
+    "expired": 19,
+    "sum_roe": -60.19
   },
   "closed_recent_ids": [
     "SAHARAUSDT_1H_1797137999999",
@@ -70,6 +54,7 @@
     "POLUSDT_1H_1798142399999",
     "POLYXUSDT_1H_1798207199999",
     "FUSDT_1H_1798214399999",
-    "KITEUSDT_1H_1798221599999"
+    "KITEUSDT_1H_1798221599999",
+    "POLYXUSDT_1H_1798228799999"
   ]
 }
