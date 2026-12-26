@@ -15,6 +15,22 @@
       "alloc_pct": 1.65,
       "leverage": 10,
       "expire_hours": 16
+    },
+    {
+      "id": "XRPUSDT_1H_1798271999999",
+      "symbol": "XRPUSDT",
+      "rank": 2,
+      "tf": "1H",
+      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
+      "candle_close_ms": 1798271999999,
+      "entry_time_str": "12/26 16:59",
+      "entry": 0.8052,
+      "sl": 0.79329497,
+      "tp1": 0.81674912,
+      "tp2": 0.82892246,
+      "alloc_pct": 3.21,
+      "leverage": 10,
+      "expire_hours": 6
     }
   ],
   "stats": {
