@@ -31,6 +31,22 @@
       "alloc_pct": 3.21,
       "leverage": 10,
       "expire_hours": 6
+    },
+    {
+      "id": "AVNTUSDT_1H_1798279199999",
+      "symbol": "AVNTUSDT",
+      "rank": 82,
+      "tf": "1H",
+      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
+      "candle_close_ms": 1798279199999,
+      "entry_time_str": "12/26 18:59",
+      "entry": 0.0531,
+      "sl": 0.05229635,
+      "tp1": 0.0539125,
+      "tp2": 0.05480312,
+      "alloc_pct": 3.14,
+      "leverage": 10,
+      "expire_hours": 6
     }
   ],
   "stats": {
