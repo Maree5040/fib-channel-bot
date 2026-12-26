@@ -1,22 +1,6 @@
 {
   "open": [
     {
-      "id": "ALGOUSDT_4H_1798228799999",
-      "symbol": "ALGOUSDT",
-      "rank": 33,
-      "tf": "4H",
-      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
-      "candle_close_ms": 1798228799999,
-      "entry_time_str": "12/26 04:59",
-      "entry": 0.1072,
-      "sl": 0.10403375,
-      "tp1": 0.11031429,
-      "tp2": 0.11233371,
-      "alloc_pct": 1.65,
-      "leverage": 10,
-      "expire_hours": 16
-    },
-    {
       "id": "XRPUSDT_1H_1798271999999",
       "symbol": "XRPUSDT",
       "rank": 2,
@@ -47,16 +31,32 @@
       "alloc_pct": 3.14,
       "leverage": 10,
       "expire_hours": 6
+    },
+    {
+      "id": "ZROUSDT_1H_1798286399999",
+      "symbol": "ZROUSDT",
+      "rank": 67,
+      "tf": "1H",
+      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
+      "candle_close_ms": 1798286399999,
+      "entry_time_str": "12/26 20:59",
+      "entry": 0.621,
+      "sl": 0.61044844,
+      "tp1": 0.63357895,
+      "tp2": 0.64397895,
+      "alloc_pct": 2.81,
+      "leverage": 10,
+      "expire_hours": 6
     }
   ],
   "stats": {
-    "total": 29,
+    "total": 30,
     "wins": 12,
-    "losses": 17,
+    "losses": 18,
     "tp_hits": 0,
     "sl_hits": 10,
-    "expired": 19,
-    "sum_roe": -60.19
+    "expired": 20,
+    "sum_roe": -71.25
   },
   "closed_recent_ids": [
     "SAHARAUSDT_1H_1797137999999",
@@ -87,6 +87,7 @@
     "POLYXUSDT_1H_1798207199999",
     "FUSDT_1H_1798214399999",
     "KITEUSDT_1H_1798221599999",
-    "POLYXUSDT_1H_1798228799999"
+    "POLYXUSDT_1H_1798228799999",
+    "ALGOUSDT_4H_1798228799999"
   ]
 }
