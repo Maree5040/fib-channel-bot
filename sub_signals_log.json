@@ -1,22 +1,6 @@
 {
   "open": [
     {
-      "id": "XRPUSDT_1H_1798271999999",
-      "symbol": "XRPUSDT",
-      "rank": 2,
-      "tf": "1H",
-      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
-      "candle_close_ms": 1798271999999,
-      "entry_time_str": "12/26 16:59",
-      "entry": 0.8052,
-      "sl": 0.79329497,
-      "tp1": 0.81674912,
-      "tp2": 0.82892246,
-      "alloc_pct": 3.21,
-      "leverage": 10,
-      "expire_hours": 6
-    },
-    {
       "id": "AVNTUSDT_1H_1798279199999",
       "symbol": "AVNTUSDT",
       "rank": 82,
@@ -50,13 +34,13 @@
     }
   ],
   "stats": {
-    "total": 30,
-    "wins": 12,
+    "total": 31,
+    "wins": 13,
     "losses": 18,
     "tp_hits": 0,
     "sl_hits": 10,
-    "expired": 20,
-    "sum_roe": -71.25
+    "expired": 21,
+    "sum_roe": -68.45
   },
   "closed_recent_ids": [
     "SAHARAUSDT_1H_1797137999999",
@@ -88,6 +72,7 @@
     "FUSDT_1H_1798214399999",
     "KITEUSDT_1H_1798221599999",
     "POLYXUSDT_1H_1798228799999",
-    "ALGOUSDT_4H_1798228799999"
+    "ALGOUSDT_4H_1798228799999",
+    "XRPUSDT_1H_1798271999999"
   ]
 }
