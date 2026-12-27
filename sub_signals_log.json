@@ -1,22 +1,6 @@
 {
   "open": [
     {
-      "id": "0GUSDT_1H_1798358399999",
-      "symbol": "0GUSDT",
-      "rank": 24,
-      "tf": "1H",
-      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
-      "candle_close_ms": 1798358399999,
-      "entry_time_str": "12/27 16:59",
-      "entry": 0.0698,
-      "sl": 0.06879791,
-      "tp1": 0.07225526,
-      "tp2": 0.07410326,
-      "alloc_pct": 3.3,
-      "leverage": 10,
-      "expire_hours": 6
-    },
-    {
       "id": "ETCUSDT_4H_1798358399999",
       "symbol": "ETCUSDT",
       "rank": 100,
@@ -34,13 +18,13 @@
     }
   ],
   "stats": {
-    "total": 34,
+    "total": 35,
     "wins": 14,
-    "losses": 20,
+    "losses": 21,
     "tp_hits": 0,
-    "sl_hits": 10,
+    "sl_hits": 11,
     "expired": 24,
-    "sum_roe": -78.75
+    "sum_roe": -93.91
   },
   "closed_recent_ids": [
     "SAHARAUSDT_1H_1797137999999",
@@ -76,6 +60,7 @@
     "XRPUSDT_1H_1798271999999",
     "AVNTUSDT_1H_1798279199999",
     "ZROUSDT_1H_1798286399999",
-    "2ZUSDT_1H_1798300799999"
+    "2ZUSDT_1H_1798300799999",
+    "0GUSDT_1H_1798358399999"
   ]
 }
