@@ -1,5 +1,38 @@
 {
-  "open": [],
+  "open": [
+    {
+      "id": "0GUSDT_1H_1798358399999",
+      "symbol": "0GUSDT",
+      "rank": 24,
+      "tf": "1H",
+      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
+      "candle_close_ms": 1798358399999,
+      "entry_time_str": "12/27 16:59",
+      "entry": 0.0698,
+      "sl": 0.06879791,
+      "tp1": 0.07225526,
+      "tp2": 0.07410326,
+      "alloc_pct": 3.3,
+      "leverage": 10,
+      "expire_hours": 6
+    },
+    {
+      "id": "ETCUSDT_4H_1798358399999",
+      "symbol": "ETCUSDT",
+      "rank": 100,
+      "tf": "4H",
+      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
+      "candle_close_ms": 1798358399999,
+      "entry_time_str": "12/27 16:59",
+      "entry": 4.9,
+      "sl": 4.80966823,
+      "tp1": 4.99508475,
+      "tp2": 5.06219661,
+      "alloc_pct": 2.6,
+      "leverage": 10,
+      "expire_hours": 16
+    }
+  ],
   "stats": {
     "total": 34,
     "wins": 14,
