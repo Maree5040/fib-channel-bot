@@ -1,22 +1,6 @@
 {
   "open": [
     {
-      "id": "ETCUSDT_4H_1798358399999",
-      "symbol": "ETCUSDT",
-      "rank": 100,
-      "tf": "4H",
-      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
-      "candle_close_ms": 1798358399999,
-      "entry_time_str": "12/27 16:59",
-      "entry": 4.9,
-      "sl": 4.80966823,
-      "tp1": 4.99508475,
-      "tp2": 5.06219661,
-      "alloc_pct": 2.6,
-      "leverage": 10,
-      "expire_hours": 16
-    },
-    {
       "id": "BIOUSDT_1H_1798401599999",
       "symbol": "BIOUSDT",
       "rank": 44,
@@ -31,16 +15,32 @@
       "alloc_pct": 2.51,
       "leverage": 10,
       "expire_hours": 6
+    },
+    {
+      "id": "EGLDUSDT_1H_1798419599999",
+      "symbol": "EGLDUSDT",
+      "rank": 81,
+      "tf": "1H",
+      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
+      "candle_close_ms": 1798419599999,
+      "entry_time_str": "12/28 09:59",
+      "entry": 2.411,
+      "sl": 2.36523794,
+      "tp1": 2.487125,
+      "tp2": 2.54327,
+      "alloc_pct": 2.53,
+      "leverage": 10,
+      "expire_hours": 6
     }
   ],
   "stats": {
-    "total": 38,
+    "total": 39,
     "wins": 14,
-    "losses": 24,
+    "losses": 25,
     "tp_hits": 0,
-    "sl_hits": 12,
+    "sl_hits": 13,
     "expired": 26,
-    "sum_roe": -135.41
+    "sum_roe": -154.65
   },
   "closed_recent_ids": [
     "SAHARAUSDT_1H_1797137999999",
@@ -80,6 +80,7 @@
     "0GUSDT_1H_1798358399999",
     "EGLDUSDT_1H_1798379999999",
     "0GUSDT_1H_1798387199999",
-    "EGLDUSDT_1H_1798401599999"
+    "EGLDUSDT_1H_1798401599999",
+    "ETCUSDT_4H_1798358399999"
   ]
 }
