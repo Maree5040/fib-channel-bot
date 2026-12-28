@@ -1,46 +1,13 @@
 {
-  "open": [
-    {
-      "id": "WLDUSDT_1H_1798448399999",
-      "symbol": "WLDUSDT",
-      "rank": 21,
-      "tf": "1H",
-      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
-      "candle_close_ms": 1798448399999,
-      "entry_time_str": "12/28 17:59",
-      "entry": 0.2408,
-      "sl": 0.23758553,
-      "tp1": 0.24771667,
-      "tp2": 0.25262711,
-      "alloc_pct": 3.53,
-      "leverage": 10,
-      "expire_hours": 6
-    },
-    {
-      "id": "CFGUSDT_1H_1798448399999",
-      "symbol": "CFGUSDT",
-      "rank": 19,
-      "tf": "1H",
-      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
-      "candle_close_ms": 1798448399999,
-      "entry_time_str": "12/28 17:59",
-      "entry": 0.0579,
-      "sl": 0.05559207,
-      "tp1": 0.06313103,
-      "tp2": 0.0674211,
-      "alloc_pct": 1.23,
-      "leverage": 10,
-      "expire_hours": 6
-    }
-  ],
+  "open": [],
   "stats": {
-    "total": 41,
-    "wins": 15,
+    "total": 43,
+    "wins": 17,
     "losses": 26,
     "tp_hits": 1,
     "sl_hits": 14,
-    "expired": 26,
-    "sum_roe": -132.16
+    "expired": 28,
+    "sum_roe": -123.72
   },
   "closed_recent_ids": [
     "SAHARAUSDT_1H_1797137999999",
@@ -83,6 +50,8 @@
     "EGLDUSDT_1H_1798401599999",
     "ETCUSDT_4H_1798358399999",
     "BIOUSDT_1H_1798401599999",
-    "EGLDUSDT_1H_1798419599999"
+    "EGLDUSDT_1H_1798419599999",
+    "WLDUSDT_1H_1798448399999",
+    "CFGUSDT_1H_1798448399999"
   ]
 }
