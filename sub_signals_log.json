@@ -1,5 +1,38 @@
 {
-  "open": [],
+  "open": [
+    {
+      "id": "WLDUSDT_1H_1798448399999",
+      "symbol": "WLDUSDT",
+      "rank": 21,
+      "tf": "1H",
+      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
+      "candle_close_ms": 1798448399999,
+      "entry_time_str": "12/28 17:59",
+      "entry": 0.2408,
+      "sl": 0.23758553,
+      "tp1": 0.24771667,
+      "tp2": 0.25262711,
+      "alloc_pct": 3.53,
+      "leverage": 10,
+      "expire_hours": 6
+    },
+    {
+      "id": "CFGUSDT_1H_1798448399999",
+      "symbol": "CFGUSDT",
+      "rank": 19,
+      "tf": "1H",
+      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
+      "candle_close_ms": 1798448399999,
+      "entry_time_str": "12/28 17:59",
+      "entry": 0.0579,
+      "sl": 0.05559207,
+      "tp1": 0.06313103,
+      "tp2": 0.0674211,
+      "alloc_pct": 1.23,
+      "leverage": 10,
+      "expire_hours": 6
+    }
+  ],
   "stats": {
     "total": 41,
     "wins": 15,
