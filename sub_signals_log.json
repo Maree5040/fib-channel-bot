@@ -1,30 +1,13 @@
 {
-  "open": [
-    {
-      "id": "KAIAUSDT_4H_1798487999999",
-      "symbol": "KAIAUSDT",
-      "rank": 96,
-      "tf": "4H",
-      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
-      "candle_close_ms": 1798487999999,
-      "entry_time_str": "12/29 04:59",
-      "entry": 0.02381,
-      "sl": 0.02321502,
-      "tp1": 0.02494056,
-      "tp2": 0.02583271,
-      "alloc_pct": 1.94,
-      "leverage": 10,
-      "expire_hours": 16
-    }
-  ],
+  "open": [],
   "stats": {
-    "total": 43,
-    "wins": 17,
+    "total": 44,
+    "wins": 18,
     "losses": 26,
     "tp_hits": 1,
     "sl_hits": 14,
-    "expired": 28,
-    "sum_roe": -123.72
+    "expired": 29,
+    "sum_roe": -120.74
   },
   "closed_recent_ids": [
     "SAHARAUSDT_1H_1797137999999",
@@ -69,6 +52,7 @@
     "BIOUSDT_1H_1798401599999",
     "EGLDUSDT_1H_1798419599999",
     "WLDUSDT_1H_1798448399999",
-    "CFGUSDT_1H_1798448399999"
+    "CFGUSDT_1H_1798448399999",
+    "KAIAUSDT_4H_1798487999999"
   ]
 }
