@@ -31,6 +31,38 @@
       "alloc_pct": 1.84,
       "leverage": 10,
       "expire_hours": 6
+    },
+    {
+      "id": "AVNTUSDT_1H_1798667999999",
+      "symbol": "AVNTUSDT",
+      "rank": 19,
+      "tf": "1H",
+      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
+      "candle_close_ms": 1798667999999,
+      "entry_time_str": "12/31 06:59",
+      "entry": 0.0484,
+      "sl": 0.0470598,
+      "tp1": 0.050076,
+      "tp2": 0.05128288,
+      "alloc_pct": 1.76,
+      "leverage": 10,
+      "expire_hours": 6
+    },
+    {
+      "id": "0GUSDT_1H_1798667999999",
+      "symbol": "0GUSDT",
+      "rank": 79,
+      "tf": "1H",
+      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
+      "candle_close_ms": 1798667999999,
+      "entry_time_str": "12/31 06:59",
+      "entry": 0.0695,
+      "sl": 0.068135,
+      "tp1": 0.07196585,
+      "tp2": 0.07363785,
+      "alloc_pct": 2.45,
+      "leverage": 10,
+      "expire_hours": 6
     }
   ],
   "stats": {
