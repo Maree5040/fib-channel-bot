@@ -1,5 +1,38 @@
 {
-  "open": [],
+  "open": [
+    {
+      "id": "CHIPUSDT_1H_1798660799999",
+      "symbol": "CHIPUSDT",
+      "rank": 44,
+      "tf": "1H",
+      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
+      "candle_close_ms": 1798660799999,
+      "entry_time_str": "12/31 04:59",
+      "entry": 0.02071,
+      "sl": 0.02019688,
+      "tp1": 0.0213442,
+      "tp2": 0.0218493,
+      "alloc_pct": 1.95,
+      "leverage": 10,
+      "expire_hours": 6
+    },
+    {
+      "id": "JTOUSDT_1H_1798660799999",
+      "symbol": "JTOUSDT",
+      "rank": 55,
+      "tf": "1H",
+      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
+      "candle_close_ms": 1798660799999,
+      "entry_time_str": "12/31 04:59",
+      "entry": 0.1747,
+      "sl": 0.1700927,
+      "tp1": 0.17972416,
+      "tp2": 0.18426067,
+      "alloc_pct": 1.84,
+      "leverage": 10,
+      "expire_hours": 6
+    }
+  ],
   "stats": {
     "total": 47,
     "wins": 21,
