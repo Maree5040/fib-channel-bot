@@ -31,32 +31,16 @@
       "alloc_pct": 1.67,
       "leverage": 10,
       "expire_hours": 16
-    },
-    {
-      "id": "PENGUUSDT_1H_1798581599999",
-      "symbol": "PENGUUSDT",
-      "rank": 16,
-      "tf": "1H",
-      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
-      "candle_close_ms": 1798581599999,
-      "entry_time_str": "12/30 06:59",
-      "entry": 0.003242,
-      "sl": 0.00313411,
-      "tp1": 0.00338789,
-      "tp2": 0.00350733,
-      "alloc_pct": 1.47,
-      "leverage": 10,
-      "expire_hours": 6
     }
   ],
   "stats": {
-    "total": 44,
-    "wins": 18,
+    "total": 45,
+    "wins": 19,
     "losses": 26,
     "tp_hits": 1,
     "sl_hits": 14,
-    "expired": 29,
-    "sum_roe": -120.74
+    "expired": 30,
+    "sum_roe": -71.9
   },
   "closed_recent_ids": [
     "SAHARAUSDT_1H_1797137999999",
@@ -102,6 +86,7 @@
     "EGLDUSDT_1H_1798419599999",
     "WLDUSDT_1H_1798448399999",
     "CFGUSDT_1H_1798448399999",
-    "KAIAUSDT_4H_1798487999999"
+    "KAIAUSDT_4H_1798487999999",
+    "PENGUUSDT_1H_1798581599999"
   ]
 }
