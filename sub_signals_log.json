@@ -1,5 +1,22 @@
 {
-  "open": [],
+  "open": [
+    {
+      "id": "SUIUSDT_1H_1798739999999",
+      "symbol": "SUIUSDT",
+      "rank": 23,
+      "tf": "1H",
+      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
+      "candle_close_ms": 1798739999999,
+      "entry_time_str": "01/01 02:59",
+      "entry": 0.5443,
+      "sl": 0.53252575,
+      "tp1": 0.55817768,
+      "tp2": 0.57052293,
+      "alloc_pct": 2.23,
+      "leverage": 10,
+      "expire_hours": 6
+    }
+  ],
   "stats": {
     "total": 51,
     "wins": 25,
