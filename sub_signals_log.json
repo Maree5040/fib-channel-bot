@@ -47,6 +47,38 @@
       "alloc_pct": 2.42,
       "leverage": 10,
       "expire_hours": 6
+    },
+    {
+      "id": "REUSDT_1H_1798754399999",
+      "symbol": "REUSDT",
+      "rank": 77,
+      "tf": "1H",
+      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
+      "candle_close_ms": 1798754399999,
+      "entry_time_str": "01/01 06:59",
+      "entry": 0.1373,
+      "sl": 0.13425869,
+      "tp1": 0.14348077,
+      "tp2": 0.14889723,
+      "alloc_pct": 2.18,
+      "leverage": 10,
+      "expire_hours": 6
+    },
+    {
+      "id": "ETCUSDT_1H_1798754399999",
+      "symbol": "ETCUSDT",
+      "rank": 69,
+      "tf": "1H",
+      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
+      "candle_close_ms": 1798754399999,
+      "entry_time_str": "01/01 06:59",
+      "entry": 4.68,
+      "sl": 4.58964668,
+      "tp1": 4.79763158,
+      "tp2": 4.87569825,
+      "alloc_pct": 2.49,
+      "leverage": 10,
+      "expire_hours": 6
     }
   ],
   "stats": {
