@@ -15,6 +15,38 @@
       "alloc_pct": 2.23,
       "leverage": 10,
       "expire_hours": 6
+    },
+    {
+      "id": "POLUSDT_1H_1798747199999",
+      "symbol": "POLUSDT",
+      "rank": 95,
+      "tf": "1H",
+      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
+      "candle_close_ms": 1798747199999,
+      "entry_time_str": "01/01 04:59",
+      "entry": 0.05548,
+      "sl": 0.05486407,
+      "tp1": 0.05710143,
+      "tp2": 0.05820777,
+      "alloc_pct": 4.2,
+      "leverage": 10,
+      "expire_hours": 6
+    },
+    {
+      "id": "ERAUSDT_1H_1798747199999",
+      "symbol": "ERAUSDT",
+      "rank": 24,
+      "tf": "1H",
+      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
+      "candle_close_ms": 1798747199999,
+      "entry_time_str": "01/01 04:59",
+      "entry": 0.0465,
+      "sl": 0.04557644,
+      "tp1": 0.04803158,
+      "tp2": 0.04941558,
+      "alloc_pct": 2.42,
+      "leverage": 10,
+      "expire_hours": 6
     }
   ],
   "stats": {
