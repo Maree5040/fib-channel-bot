@@ -1,22 +1,6 @@
 {
   "open": [
     {
-      "id": "SUIUSDT_1H_1798739999999",
-      "symbol": "SUIUSDT",
-      "rank": 23,
-      "tf": "1H",
-      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
-      "candle_close_ms": 1798739999999,
-      "entry_time_str": "01/01 02:59",
-      "entry": 0.5443,
-      "sl": 0.53252575,
-      "tp1": 0.55817768,
-      "tp2": 0.57052293,
-      "alloc_pct": 2.23,
-      "leverage": 10,
-      "expire_hours": 6
-    },
-    {
       "id": "POLUSDT_1H_1798747199999",
       "symbol": "POLUSDT",
       "rank": 95,
@@ -79,16 +63,32 @@
       "alloc_pct": 2.49,
       "leverage": 10,
       "expire_hours": 6
+    },
+    {
+      "id": "APTUSDT_1H_1798765199999",
+      "symbol": "APTUSDT",
+      "rank": 79,
+      "tf": "1H",
+      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
+      "candle_close_ms": 1798765199999,
+      "entry_time_str": "01/01 09:59",
+      "entry": 0.3209,
+      "sl": 0.31735687,
+      "tp1": 0.32906935,
+      "tp2": 0.33462103,
+      "alloc_pct": 4.22,
+      "leverage": 10,
+      "expire_hours": 6
     }
   ],
   "stats": {
-    "total": 51,
-    "wins": 25,
+    "total": 52,
+    "wins": 26,
     "losses": 26,
     "tp_hits": 3,
     "sl_hits": 14,
-    "expired": 34,
-    "sum_roe": 60.56
+    "expired": 35,
+    "sum_roe": 69.86
   },
   "closed_recent_ids": [
     "SAHARAUSDT_1H_1797137999999",
@@ -141,6 +141,7 @@
     "CHIPUSDT_1H_1798660799999",
     "JTOUSDT_1H_1798660799999",
     "AVNTUSDT_1H_1798667999999",
-    "0GUSDT_1H_1798667999999"
+    "0GUSDT_1H_1798667999999",
+    "SUIUSDT_1H_1798739999999"
   ]
 }
