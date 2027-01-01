@@ -1,38 +1,6 @@
 {
   "open": [
     {
-      "id": "REUSDT_1H_1798754399999",
-      "symbol": "REUSDT",
-      "rank": 77,
-      "tf": "1H",
-      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
-      "candle_close_ms": 1798754399999,
-      "entry_time_str": "01/01 06:59",
-      "entry": 0.1373,
-      "sl": 0.13425869,
-      "tp1": 0.14348077,
-      "tp2": 0.14889723,
-      "alloc_pct": 2.18,
-      "leverage": 10,
-      "expire_hours": 6
-    },
-    {
-      "id": "ETCUSDT_1H_1798754399999",
-      "symbol": "ETCUSDT",
-      "rank": 69,
-      "tf": "1H",
-      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
-      "candle_close_ms": 1798754399999,
-      "entry_time_str": "01/01 06:59",
-      "entry": 4.68,
-      "sl": 4.58964668,
-      "tp1": 4.79763158,
-      "tp2": 4.87569825,
-      "alloc_pct": 2.49,
-      "leverage": 10,
-      "expire_hours": 6
-    },
-    {
       "id": "APTUSDT_1H_1798765199999",
       "symbol": "APTUSDT",
       "rank": 79,
@@ -50,13 +18,13 @@
     }
   ],
   "stats": {
-    "total": 54,
-    "wins": 27,
-    "losses": 27,
+    "total": 56,
+    "wins": 28,
+    "losses": 28,
     "tp_hits": 3,
     "sl_hits": 15,
-    "expired": 36,
-    "sum_roe": 61.46
+    "expired": 38,
+    "sum_roe": 57.05
   },
   "closed_recent_ids": [
     "SAHARAUSDT_1H_1797137999999",
@@ -112,6 +80,8 @@
     "0GUSDT_1H_1798667999999",
     "SUIUSDT_1H_1798739999999",
     "POLUSDT_1H_1798747199999",
-    "ERAUSDT_1H_1798747199999"
+    "ERAUSDT_1H_1798747199999",
+    "REUSDT_1H_1798754399999",
+    "ETCUSDT_1H_1798754399999"
   ]
 }
