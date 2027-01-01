@@ -15,6 +15,38 @@
       "alloc_pct": 2.33,
       "leverage": 10,
       "expire_hours": 6
+    },
+    {
+      "id": "ARBUSDT_1H_1798833599999",
+      "symbol": "ARBUSDT",
+      "rank": 40,
+      "tf": "1H",
+      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
+      "candle_close_ms": 1798833599999,
+      "entry_time_str": "01/02 04:59",
+      "entry": 0.095,
+      "sl": 0.09400315,
+      "tp1": 0.09737105,
+      "tp2": 0.09890105,
+      "alloc_pct": 4.43,
+      "leverage": 10,
+      "expire_hours": 6
+    },
+    {
+      "id": "SOLUSDT_1H_1798833599999",
+      "symbol": "SOLUSDT",
+      "rank": 7,
+      "tf": "1H",
+      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
+      "candle_close_ms": 1798833599999,
+      "entry_time_str": "01/02 04:59",
+      "entry": 60.78,
+      "sl": 59.96761363,
+      "tp1": 61.70032258,
+      "tp2": 62.59197419,
+      "alloc_pct": 3.53,
+      "leverage": 10,
+      "expire_hours": 6
     }
   ],
   "stats": {
