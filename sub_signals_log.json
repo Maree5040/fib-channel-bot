@@ -1,30 +1,13 @@
 {
-  "open": [
-    {
-      "id": "APTUSDT_1H_1798765199999",
-      "symbol": "APTUSDT",
-      "rank": 79,
-      "tf": "1H",
-      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
-      "candle_close_ms": 1798765199999,
-      "entry_time_str": "01/01 09:59",
-      "entry": 0.3209,
-      "sl": 0.31735687,
-      "tp1": 0.32906935,
-      "tp2": 0.33462103,
-      "alloc_pct": 4.22,
-      "leverage": 10,
-      "expire_hours": 6
-    }
-  ],
+  "open": [],
   "stats": {
-    "total": 56,
-    "wins": 28,
+    "total": 57,
+    "wins": 29,
     "losses": 28,
     "tp_hits": 3,
     "sl_hits": 15,
-    "expired": 38,
-    "sum_roe": 57.05
+    "expired": 39,
+    "sum_roe": 67.16
   },
   "closed_recent_ids": [
     "SAHARAUSDT_1H_1797137999999",
@@ -82,6 +65,7 @@
     "POLUSDT_1H_1798747199999",
     "ERAUSDT_1H_1798747199999",
     "REUSDT_1H_1798754399999",
-    "ETCUSDT_1H_1798754399999"
+    "ETCUSDT_1H_1798754399999",
+    "APTUSDT_1H_1798765199999"
   ]
 }
