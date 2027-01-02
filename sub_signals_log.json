@@ -1,22 +1,6 @@
 {
   "open": [
     {
-      "id": "STXUSDT_1H_1798855199999",
-      "symbol": "STXUSDT",
-      "rank": 43,
-      "tf": "1H",
-      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
-      "candle_close_ms": 1798855199999,
-      "entry_time_str": "01/02 10:59",
-      "entry": 0.1695,
-      "sl": 0.16633288,
-      "tp1": 0.17707609,
-      "tp2": 0.18290991,
-      "alloc_pct": 2.57,
-      "leverage": 10,
-      "expire_hours": 6
-    },
-    {
       "id": "TIAUSDT_1H_1798855199999",
       "symbol": "TIAUSDT",
       "rank": 51,
@@ -31,16 +15,32 @@
       "alloc_pct": 1.71,
       "leverage": 10,
       "expire_hours": 6
+    },
+    {
+      "id": "BNBUSDT_4H_1798862399999",
+      "symbol": "BNBUSDT",
+      "rank": 95,
+      "tf": "4H",
+      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
+      "candle_close_ms": 1798862399999,
+      "entry_time_str": "01/02 12:59",
+      "entry": 449.0,
+      "sl": 438.4340159,
+      "tp1": 462.37692308,
+      "tp2": 473.70092308,
+      "alloc_pct": 2.05,
+      "leverage": 10,
+      "expire_hours": 16
     }
   ],
   "stats": {
-    "total": 60,
+    "total": 61,
     "wins": 29,
-    "losses": 31,
+    "losses": 32,
     "tp_hits": 3,
-    "sl_hits": 18,
+    "sl_hits": 19,
     "expired": 39,
-    "sum_roe": 19.34
+    "sum_roe": -0.15
   },
   "closed_recent_ids": [
     "SAHARAUSDT_1H_1797137999999",
@@ -102,6 +102,7 @@
     "APTUSDT_1H_1798765199999",
     "PEPEUSDT_1H_1798826399999",
     "ARBUSDT_1H_1798833599999",
-    "SOLUSDT_1H_1798833599999"
+    "SOLUSDT_1H_1798833599999",
+    "STXUSDT_1H_1798855199999"
   ]
 }
