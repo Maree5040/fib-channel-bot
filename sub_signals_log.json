@@ -1,22 +1,6 @@
 {
   "open": [
     {
-      "id": "TIAUSDT_1H_1798855199999",
-      "symbol": "TIAUSDT",
-      "rank": 51,
-      "tf": "1H",
-      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
-      "candle_close_ms": 1798855199999,
-      "entry_time_str": "01/02 10:59",
-      "entry": 0.2363,
-      "sl": 0.2295636,
-      "tp1": 0.25261161,
-      "tp2": 0.26460671,
-      "alloc_pct": 1.71,
-      "leverage": 10,
-      "expire_hours": 6
-    },
-    {
       "id": "BNBUSDT_4H_1798862399999",
       "symbol": "BNBUSDT",
       "rank": 95,
@@ -34,13 +18,13 @@
     }
   ],
   "stats": {
-    "total": 61,
+    "total": 62,
     "wins": 29,
-    "losses": 32,
+    "losses": 33,
     "tp_hits": 3,
     "sl_hits": 19,
-    "expired": 39,
-    "sum_roe": -0.15
+    "expired": 40,
+    "sum_roe": -19.99
   },
   "closed_recent_ids": [
     "SAHARAUSDT_1H_1797137999999",
@@ -103,6 +87,7 @@
     "PEPEUSDT_1H_1798826399999",
     "ARBUSDT_1H_1798833599999",
     "SOLUSDT_1H_1798833599999",
-    "STXUSDT_1H_1798855199999"
+    "STXUSDT_1H_1798855199999",
+    "TIAUSDT_1H_1798855199999"
   ]
 }
