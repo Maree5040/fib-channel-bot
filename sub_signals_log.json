@@ -1,5 +1,38 @@
 {
-  "open": [],
+  "open": [
+    {
+      "id": "STXUSDT_1H_1798855199999",
+      "symbol": "STXUSDT",
+      "rank": 43,
+      "tf": "1H",
+      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
+      "candle_close_ms": 1798855199999,
+      "entry_time_str": "01/02 10:59",
+      "entry": 0.1695,
+      "sl": 0.16633288,
+      "tp1": 0.17707609,
+      "tp2": 0.18290991,
+      "alloc_pct": 2.57,
+      "leverage": 10,
+      "expire_hours": 6
+    },
+    {
+      "id": "TIAUSDT_1H_1798855199999",
+      "symbol": "TIAUSDT",
+      "rank": 51,
+      "tf": "1H",
+      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
+      "candle_close_ms": 1798855199999,
+      "entry_time_str": "01/02 10:59",
+      "entry": 0.2363,
+      "sl": 0.2295636,
+      "tp1": 0.25261161,
+      "tp2": 0.26460671,
+      "alloc_pct": 1.71,
+      "leverage": 10,
+      "expire_hours": 6
+    }
+  ],
   "stats": {
     "total": 60,
     "wins": 29,
