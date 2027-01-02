@@ -15,6 +15,22 @@
       "alloc_pct": 2.05,
       "leverage": 10,
       "expire_hours": 16
+    },
+    {
+      "id": "CKBUSDT_1H_1798883999999",
+      "symbol": "CKBUSDT",
+      "rank": 62,
+      "tf": "1H",
+      "pattern": "피보나치 돌파채널 0.0선(돌파추세선)",
+      "candle_close_ms": 1798883999999,
+      "entry_time_str": "01/02 18:59",
+      "entry": 0.001197,
+      "sl": 0.00116702,
+      "tp1": 0.00128385,
+      "tp2": 0.00135162,
+      "alloc_pct": 1.93,
+      "leverage": 10,
+      "expire_hours": 6
     }
   ],
   "stats": {
